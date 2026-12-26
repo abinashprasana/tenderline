@@ -10,7 +10,6 @@ import {
   cleanParams,
   useCreateSearch,
   useDeleteSearch,
-  useMatches,
   usePatchSearch,
   useReplaceSearch,
   useSearches,
@@ -27,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/field";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "@/components/ui/states";
+import { Switch } from "@/components/ui/switch";
 import { money } from "@/lib/format";
 import { plural, SCREEN } from "@/lib/labels";
 import type { WatchlistPrefill } from "@/router";
@@ -44,7 +44,6 @@ export function SavedSearches() {
   const searches = useSearches(org.id);
   const prefill = useSearch({ from: "/o/$orgId/searches" });
   const navigate = useNavigate({ from: "/o/$orgId/searches" });
-  const matches = useMatches(org.id, {});
   const [editing, setEditing] = useState<SavedSearch | "new" | null>(null);
   // "?create" opens the builder: from the palette, the Notices screen, or a shared link, also when this
   // page is already open. Adjusting state during render keeps this out of an effect.
@@ -57,12 +56,12 @@ export function SavedSearches() {
     setEditing(null);
     if (prefill.create) void navigate({ search: {}, replace: true });
   };
-  const matchCount = (id: string) => matches.data?.items.filter((m) => m.saved_search_id === id).length;
 
   return (
     <>
       <PageHeader
         title={SCREEN.watchlists}
+        art="empty-lamp"
         description="What Tenderline watches for on your behalf. Every new notice is checked against these; matches go to the assistant, then to you."
         intro={{
           id: "watchlists",
@@ -78,7 +77,7 @@ export function SavedSearches() {
       />
       {searches.isPending ? (
         <SkeletonRows rows={3} />
-      ) : searches.isError ? (
+      ) : searches.isLoadingError ? (
         <ErrorState error={searches.error} onRetry={() => void searches.refetch()} />
       ) : searches.data.items.length === 0 ? (
         <div className="panel">
@@ -93,9 +92,9 @@ export function SavedSearches() {
           </EmptyState>
         </div>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))] 2xl:grid-cols-[repeat(3,minmax(0,1fr))]">
           {searches.data.items.map((s) => (
-            <SearchCard key={s.id} search={s} canWrite={canWrite} onEdit={() => setEditing(s)} matched={matchCount(s.id)} />
+            <SearchCard key={s.id} search={s} canWrite={canWrite} onEdit={() => setEditing(s)} />
           ))}
         </ul>
       )}
@@ -104,7 +103,7 @@ export function SavedSearches() {
   );
 }
 
-function SearchCard({ search, canWrite, onEdit, matched }: { search: SavedSearch; canWrite: boolean; onEdit: () => void; matched: number | undefined }) {
+function SearchCard({ search, canWrite, onEdit }: { search: SavedSearch; canWrite: boolean; onEdit: () => void }) {
   const org = useOrg();
   const patch = usePatchSearch(org.id);
   const remove = useDeleteSearch(org.id);
@@ -113,28 +112,17 @@ function SearchCard({ search, canWrite, onEdit, matched }: { search: SavedSearch
     <li className="panel flex flex-col gap-3 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="truncate font-medium">{search.name}</h2>
-          <p className="text-xs text-muted">
-            {matched === undefined ? "Counting matches…" : matched >= 200 ? "200+ notices matched" : `${plural(matched, "notice")} matched`} · created <Ago at={search.created_at} />
+          <h2 className="truncate text-base font-semibold">{search.name}</h2>
+          <p className="text-[0.8125rem] text-muted">
+            {plural(search.match_count ?? 0, "notice")} matched, created <Ago at={search.created_at} />
           </p>
         </div>
-        <label className="flex items-center gap-2 text-xs text-muted">
-          <span>{search.active ? "Active" : "Paused"}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={search.active}
-            disabled={!canWrite || patch.isPending}
-            onChange={(e) => patch.mutate({ id: search.id, active: e.target.checked })}
-            className="peer sr-only"
-          />
-          <span
-            aria-hidden
-            className="relative h-5 w-9 rounded-full bg-surface-3 transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-text after:transition-transform peer-checked:after:translate-x-4 peer-checked:after:bg-accent-fg"
-          />
-        </label>
+        <span className="flex items-center gap-2 text-[0.8125rem] text-muted">
+          <span aria-hidden>{search.active ? "Active" : "Paused"}</span>
+          <Switch label={`${search.name}: ${search.active ? "Active" : "Paused"}`} checked={search.active} disabled={!canWrite || patch.isPending} onChange={(active) => patch.mutate({ id: search.id, active })} />
+        </span>
       </div>
-      <div className="flex flex-col items-start gap-1.5">
+      <div className="flex min-w-0 flex-col items-start gap-1.5">
         {(search.cpv_codes ?? []).map((code) => (
           <CpvChip key={code} code={code} />
         ))}
@@ -160,7 +148,7 @@ function SearchCard({ search, canWrite, onEdit, matched }: { search: SavedSearch
         ) : null}
       </div>
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
-        <Button asChild size="sm" variant="ghost">
+        <Button asChild size="sm">
           <Link to="/o/$orgId/matches" params={{ orgId: org.id }} search={{ search: search.id }}>
             See matched notices
           </Link>

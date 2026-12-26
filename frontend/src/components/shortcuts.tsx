@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { shortcutsOn, useShortcutsOn } from "@/lib/theme";
+
 import { Dialog } from "./ui/dialog";
 import { Kbd } from "./ui/states";
 
@@ -27,10 +29,14 @@ const GROUPS: { title: string; rows: { keys: string[]; does: string }[] }[] = [
   },
 ];
 
-/** True when a key press belongs to a text field, a dialog or a modifier chord, so shortcuts stay out of the way. */
-export function isTyping(event: KeyboardEvent): boolean {
+/**
+ * True when single-key shortcuts should leave a key press alone: it belongs to a text field, a dialog or a
+ * modifier chord, or the person has switched the shortcuts off in Settings.
+ */
+export function ignoresKey(event: KeyboardEvent): boolean {
   const target = event.target instanceof Element ? event.target : null;
   return (
+    !shortcutsOn() ||
     event.metaKey ||
     event.ctrlKey ||
     event.altKey ||
@@ -43,11 +49,12 @@ export function isTyping(event: KeyboardEvent): boolean {
  * `onGo` receives "t", "d" or "p".
  */
 export function Shortcuts({ open, onOpenChange, onGo }: { open: boolean; onOpenChange: (open: boolean) => void; onGo: (key: string) => void }) {
+  const on = useShortcutsOn();
   const [awaitingGo, setAwaitingGo] = useState(false);
   useEffect(() => {
     let timer: number | undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (isTyping(event)) return;
+      if (ignoresKey(event)) return;
       if (event.key === "?") {
         event.preventDefault();
         onOpenChange(true);
@@ -67,7 +74,7 @@ export function Shortcuts({ open, onOpenChange, onGo }: { open: boolean; onOpenC
   }, [awaitingGo, onGo, onOpenChange]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard shortcuts" description="Everything also works with the mouse or touch.">
+    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard shortcuts" description={on ? "Everything also works with the mouse or touch. You can turn single keys off in Settings." : "Single-key shortcuts are off. Turn them on in Settings. Ctrl K still works."}>
       <div className="grid gap-6 sm:grid-cols-2">
         {GROUPS.map((group) => (
           <section key={group.title}>

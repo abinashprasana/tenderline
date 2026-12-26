@@ -5,7 +5,10 @@ import { api, unwrap } from "@/api/client";
 import { describeError } from "@/api/errors";
 import { safeNext, startSession } from "@/auth/session";
 import { Logo } from "@/components/logo";
+import { OfficeBackdrop } from "@/components/scene";
 import { Button, Spinner } from "@/components/ui/button";
+
+import { useTitle } from "@/lib/title";
 
 import { NEXT_KEY } from "./sign-in";
 
@@ -31,6 +34,7 @@ const GITHUB_ERRORS: Record<string, string> = {
 };
 
 export function AuthCallback() {
+  useTitle("Signing in");
   const { code, state, error: githubError } = useSearch({ from: "/auth/callback" });
   const navigate = useNavigate();
   const [exchangeError, setExchangeError] = useState<string | null>(null);
@@ -62,8 +66,9 @@ export function AuthCallback() {
   }, [code, state, githubError, navigate]);
 
   return (
-    <main className="app-backdrop grid min-h-dvh place-items-center px-4">
-      <section className="glass flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl p-8 text-center">
+    <main className="relative isolate grid min-h-dvh place-items-center px-4">
+      <OfficeBackdrop />
+      <section className="glass glass-strong flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl p-8 text-center">
         <Logo />
         {error ? (
           <>

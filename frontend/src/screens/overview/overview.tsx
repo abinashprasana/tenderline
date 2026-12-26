@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AlarmClock, ArrowRight, Bell, CalendarClock, CheckCheck, Database, Inbox, KanbanSquare, PencilLine, Sparkles } from "lucide-react";
+import { AlarmClock, ArrowRight, Bell, CheckCheck, Inbox, PencilLine, Sparkles } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -8,20 +8,26 @@ import { useOrg } from "@/app/org";
 import { useSession } from "@/auth/use-session";
 import { AuditTimeline } from "@/components/audit-timeline";
 import { Checklist } from "@/components/checklist";
-import { Ago } from "@/components/deadline-chip";
-import { Term } from "@/components/term";
+import { Ago, DeadlineChip } from "@/components/deadline-chip";
+import { FitRing } from "@/components/fit-ring";
+import { AllDone, EmptyCalendar } from "@/components/illustrations";
+import { Office, Scene } from "@/components/scene";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, PageHeader, Skeleton } from "@/components/ui/states";
+import { EmptyState, ErrorState, Skeleton, SkeletonRows } from "@/components/ui/states";
 import { cn } from "@/lib/cn";
 import { previousVisit } from "@/lib/first-run";
-import { countdown, greeting } from "@/lib/format";
+import { countdown, firstName, greeting, shortTitle } from "@/lib/format";
 import { plural, RUN_STATUS } from "@/lib/labels";
+import { useTheme } from "@/lib/theme";
 import { useNow } from "@/lib/use-now";
+import { groupByNotice } from "@/screens/approvals/groups";
 
-import { DeadlineRiver, FitBands, FitHistogram, NextDeadlines, PipelineBars, Ticker } from "./charts";
+import { FitBands, NextDeadlines, PipelineBars, Ticker } from "./charts";
 import { nextAction, sinceLastVisit, type NextAction } from "./today";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+/** How many waiting notices Today lists before sending people to the full screen. */
+const SHOWN = 5;
 
 export function Overview() {
   const org = useOrg();
@@ -38,12 +44,9 @@ export function Overview() {
   const [lastVisit] = useState(() => previousVisit(org.id));
   const s = summary.data;
   const entries = activity.data?.pages[0]?.items;
-  const titles = useMemo(
-    () => new Map((opportunities.data?.items ?? []).map((o) => [o.id, o.notice_title])),
-    [opportunities.data],
-  );
+  const waiting = useMemo(() => groupByNotice(pending.data?.items ?? []), [pending.data]);
 
-  if (summary.isError) return <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />;
+  if (summary.isLoadingError) return <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />;
 
   const action =
     s && deadlines.data && pending.data && opportunities.data && searches.data
@@ -54,191 +57,124 @@ export function Overview() {
           opportunities: opportunities.data.items,
           watchlists: searches.data.items.length,
           assessing: s.matches_awaiting_assessment,
-          titles,
         })
       : null;
+  const missing = [deadlines, pending, opportunities, searches].filter((query) => query.isLoadingError);
   const news = lastVisit && entries ? sinceLastVisit(entries, lastVisit) : null;
+  const me = members.data?.find((member) => member.user_id === session?.userId);
+  const won = s?.opportunities_by_status.won ?? 0;
+  const decided = won + (s?.opportunities_by_status.lost ?? 0);
 
   return (
     <>
-      <PageHeader
-        title={`${greeting(now)}${session ? `, ${session.login}` : ""}`}
-        description={
-          s
-            ? s.notices_awaiting_decision
-              ? `${plural(s.notices_awaiting_decision, "notice")} ${s.notices_awaiting_decision === 1 ? "is" : "are"} waiting for your decision.`
-              : "Nothing is waiting for your decision."
-            : " "
-        }
-        intro={{
-          id: "today",
-          text: (
-            <>
-              Tenderline collects public tender notices every day, keeps the ones that match your{" "}
-              <Term k="watchlist">watchlists</Term>, and has an <Term k="assistant">assistant</Term> suggest what to do with
-              each. This page shows what needs you now.
-            </>
-          ),
-          points: [
-            { icon: <Inbox className="size-4" />, title: "1. Decide", body: "Approve, edit or reject each suggestion in To decide." },
-            { icon: <KanbanSquare className="size-4" />, title: "2. Follow", body: "Tenders you track move through the Pipeline." },
-            { icon: <AlarmClock className="size-4" />, title: "3. Never miss it", body: "Deadlines and reminders are watched for you." },
-          ],
-        }}
+      <Desk
+        greeting={`${greeting(now)}${session ? `, ${firstName(me?.name, session.login)}` : ""}`}
+        action={action}
+        problem={missing.length ? <ErrorState error={missing[0]!.error} onRetry={() => missing.forEach((query) => void query.refetch())} className="items-start px-0 py-2 text-left" /> : null}
       />
 
       <Checklist />
 
-      <div className="grid gap-3 lg:grid-cols-[1.5fr_1fr]">
-        <NextActionCard action={action} />
-        <section className="panel flex flex-col p-5" aria-label="Since your last visit">
-          <h2 className="text-sm font-medium text-muted">
-            {lastVisit ? (
-              <>
-                Since you were last here, <Ago at={new Date(lastVisit).toISOString()} />
-              </>
-            ) : (
-              "Your progress"
-            )}
-          </h2>
-          {news && news.length > 0 ? (
-            <ul className="mt-2 flex flex-col gap-1.5">
-              {news.map((item) => (
-                <li key={item.label} className="flex items-center gap-2 text-sm">
-                  <span className="tabular grid h-6 min-w-6 place-items-center rounded-full bg-accent-soft px-1.5 font-mono text-xs text-accent">
-                    {item.count}
-                  </span>
-                  {item.label}
-                </li>
-              ))}
-            </ul>
-          ) : lastVisit && entries ? (
-            <p className="mt-2 text-sm">Nothing new. You are up to date.</p>
-          ) : null}
-          {s ? (
-            <dl className={cn("grid flex-1 auto-rows-fr grid-cols-2 gap-2", lastVisit ? "mt-3 border-t border-hairline pt-3" : "mt-3")}>
-              <Stat label="Decided today" value={s.decisions_today} />
-              <Stat label="Decided in 7 days" value={s.decisions_last_7_days} />
-              <Stat label="Being assessed" value={s.matches_awaiting_assessment} />
-              <Stat label="Watchlists" value={searches.data?.items.length} />
-            </dl>
-          ) : (
-            <Skeleton className="mt-3 h-28" />
-          )}
-        </section>
-      </div>
-
-      <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {/* Four numbers in one strip. Each opens the screen it counts. */}
+      <nav aria-label="At a glance" className="panel mt-3 grid grid-cols-2 overflow-hidden max-xl:[&>*:nth-child(even)]:border-l max-xl:[&>*:nth-child(n+3)]:border-t xl:grid-cols-4 xl:[&>*+*]:border-l">
+        <Kpi label="To decide" value={s?.notices_awaiting_decision} to="/o/$orgId/approvals" hint={s ? `${s.decisions_today} decided today` : undefined} />
+        <Kpi label="In your pipeline" value={s?.opportunities_open} to="/o/$orgId/opportunities" hint={!s ? undefined : decided ? `Won ${won} of ${plural(decided, "award")}` : "No awards yet"} />
+        <Kpi label="Due in 7 days" value={s?.deadlines_next_7_days} to="/o/$orgId/deadlines" warn={Boolean(s?.deadlines_next_7_days)} hint={s ? `${s.deadlines_next_30_days} in the next 30 days` : undefined} />
         <Kpi
-          index={0}
-          label="Notices to decide"
-          value={s?.notices_awaiting_decision}
-          icon={<Inbox className="size-4" />}
-          to="/o/$orgId/approvals"
-          accent
-          hint={s ? plural(s.proposals_pending, "suggested action") : undefined}
-        />
-        <Kpi index={1} label="Open in your pipeline" value={s?.opportunities_open} icon={<KanbanSquare className="size-4" />} to="/o/$orgId/opportunities" />
-        <Kpi
-          index={2}
-          label="Due in the next 7 days"
-          value={s?.deadlines_next_7_days}
-          icon={<CalendarClock className="size-4" />}
-          to="/o/$orgId/deadlines"
-          warn={Boolean(s?.deadlines_next_7_days)}
-        />
-        <Kpi
-          index={3}
-          label="New notices, last 24 hours"
+          label="New in 24 hours"
           value={s?.notices_ingested_24h}
-          icon={<Database className="size-4" />}
           to="/o/$orgId/notices"
           hint={
             s?.last_ingestion ? (
               <>
-                checked <Ago at={s.last_ingestion.finished_at ?? s.last_ingestion.started_at} />
+                Checked <Ago at={s.last_ingestion.finished_at ?? s.last_ingestion.started_at} />
               </>
+            ) : s ? (
+              "From TED and eTenders"
             ) : undefined
           }
         />
-      </div>
+      </nav>
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-[1.4fr_1fr]">
-        <Card
-          title="Next 30 days"
-          subtitle={s ? `${plural(s.deadlines_next_30_days, "deadline or reminder", "deadlines and reminders")}. Select a dot to open the tender.` : undefined}
-        >
-          {deadlines.isPending ? (
-            <Skeleton className="h-24" />
-          ) : deadlines.data?.length ? (
+      {/* Two columns that each keep their own height; on narrow screens one list, soonest needs first. */}
+      <div className="mt-8 flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start lg:gap-x-10">
+        <div className="flex flex-col gap-8 max-lg:contents">
+        <Block title="Best fits waiting for you" to="/o/$orgId/approvals" link={waiting.length > SHOWN ? `See all ${waiting.length}` : "Open To decide"}>
+          {pending.isPending ? (
+            <SkeletonRows rows={4} />
+          ) : pending.isLoadingError ? (
+            <ErrorState error={pending.error} onRetry={() => void pending.refetch()} />
+          ) : waiting.length ? (
             <>
-              <DeadlineRiver deadlines={deadlines.data} now={now} orgId={org.id} titles={titles} />
-              <NextDeadlines deadlines={deadlines.data} now={now} orgId={org.id} titles={titles} />
+              <ul className="panel divide-y divide-hairline overflow-hidden">
+                {waiting.slice(0, SHOWN).map((group) => (
+                  <li key={group.noticeId}>
+                    <Link
+                      to="/o/$orgId/approvals"
+                      params={{ orgId: org.id }}
+                      search={{ notice: group.noticeId }}
+                      className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-surface-2"
+                    >
+                      <FitRing score={group.fit} size={40} />
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 leading-snug font-medium group-hover:text-accent">{shortTitle(group.title)}</span>
+                        <span className="mt-0.5 block text-[0.8125rem] text-muted">{plural(group.proposals.length, "suggested action")}</span>
+                      </span>
+                      <DeadlineChip at={group.deadline} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {s ? <FitBands buckets={s.fit_score_histogram} /> : null}
             </>
           ) : (
-            <EmptyState title="No deadlines coming up" className="py-6">
-              Track a tender to see its submission deadline here.
+            <EmptyState illustration={<AllDone />} title={s?.decisions_last_7_days ? "Nothing left on your desk" : "Nothing on your desk yet"} className="panel py-8">
+              {s?.matches_awaiting_assessment
+                ? `${plural(s.matches_awaiting_assessment, "matched notice")} not assessed yet.`
+                : "New suggestions land here when a notice matches one of your watchlists."}
             </EmptyState>
           )}
-        </Card>
-        <Card title="Your pipeline" subtitle="Tenders you are tracking, by status">
-          {s ? (
-            <>
-              <PipelineBars byStatus={s.opportunities_by_status} orgId={org.id} />
-              <PipelineOutcome byStatus={s.opportunities_by_status} />
-            </>
-          ) : (
-            <Skeleton className="h-36" />
-          )}
-        </Card>
-      </div>
+        </Block>
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_1.4fr]">
-        <Card
-          title={
-            <>
-              How well waiting notices <Term k="fit">fit</Term>
-            </>
-          }
-          subtitle="One bar per ten points of the assistant's fit score"
-        >
-          {s ? (
-            s.notices_awaiting_decision ? (
-              <>
-                <FitHistogram buckets={s.fit_score_histogram} />
-                <FitBands buckets={s.fit_score_histogram} orgId={org.id} />
-              </>
-            ) : (
-              <EmptyState title="No notices waiting" className="py-6">
-                Scores appear when the assistant has assessed new matches.
-              </EmptyState>
-            )
-          ) : (
-            <Skeleton className="h-36" />
-          )}
-        </Card>
-        <Card
-          title="Recent activity"
-          action={
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/o/$orgId/audit" params={{ orgId: org.id }}>
-                Full audit log
-              </Link>
-            </Button>
-          }
-        >
+        <Block className="max-lg:order-1" title={lastVisit ? "Since you were last here" : "Latest activity"} to="/o/$orgId/audit" link="Full audit log">
+          {news?.length ? (
+            <p className="mb-3 text-sm text-muted">{news.map((item) => `${item.count} ${item.label}`).join(", ")}.</p>
+          ) : null}
           {activity.isPending ? (
-            <Skeleton className="h-40" />
+            <SkeletonRows rows={4} />
+          ) : activity.isLoadingError ? (
+            <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
           ) : entries?.length ? (
-            <AuditTimeline entries={entries.slice(0, 5)} members={members.data ?? []} />
+            <AuditTimeline entries={entries} members={members.data ?? []} limit={5} />
           ) : (
-            <EmptyState title="No activity yet" className="py-6" />
+            <EmptyState title="No activity yet" className="panel py-6" />
           )}
-        </Card>
+        </Block>
+
+        </div>
+        <div className="flex flex-col gap-8 max-lg:contents">
+        <Block title="Coming up" to="/o/$orgId/deadlines" link="All deadlines">
+          {deadlines.isPending ? (
+            <SkeletonRows rows={3} />
+          ) : deadlines.isLoadingError ? (
+            <ErrorState error={deadlines.error} onRetry={() => void deadlines.refetch()} />
+          ) : deadlines.data.length ? (
+            <NextDeadlines deadlines={deadlines.data} now={now} orgId={org.id} />
+          ) : (
+            <EmptyState illustration={<EmptyCalendar />} title="No deadlines in the next 30 days" className="panel py-8">
+              Track a tender to see its submission date here.
+            </EmptyState>
+          )}
+        </Block>
+
+        <Block className="max-lg:order-1" title="Your pipeline" to="/o/$orgId/opportunities" link="Open pipeline">
+          {s ? <PipelineBars byStatus={s.opportunities_by_status} orgId={org.id} /> : <Skeleton className="h-36" />}
+        </Block>
+        </div>
       </div>
 
       {s?.last_ingestion ? (
-        <p className="mt-4 text-xs text-muted">
+        <p className="mt-10 text-xs text-muted">
           Notices come from TED and eTenders. Last check: {(RUN_STATUS[s.last_ingestion.status] ?? s.last_ingestion.status).toLowerCase()},{" "}
           <Ago at={s.last_ingestion.finished_at ?? s.last_ingestion.started_at} />, {plural(s.last_ingestion.notices_new, "new notice")}.
         </p>
@@ -248,144 +184,100 @@ export function Overview() {
 }
 
 const ACTION_ICON: Record<NextAction["kind"], ReactNode> = {
-  deadline: <AlarmClock className="size-5" />,
-  strong: <Sparkles className="size-5" />,
-  decide: <Inbox className="size-5" />,
-  changed: <PencilLine className="size-5" />,
-  assessing: <Sparkles className="size-5" />,
-  watchlist: <Bell className="size-5" />,
-  clear: <CheckCheck className="size-5" />,
+  deadline: <AlarmClock className="size-4" />,
+  strong: <Sparkles className="size-4" />,
+  decide: <Inbox className="size-4" />,
+  changed: <PencilLine className="size-4" />,
+  assessing: <Sparkles className="size-4" />,
+  watchlist: <Bell className="size-4" />,
+  clear: <CheckCheck className="size-4" />,
 };
 
-/** The one thing most worth doing now, chosen by simple rules (see today.ts). */
-function NextActionCard({ action }: { action: NextAction | null }) {
+/**
+ * The top of the page: your desk, with the one thing most worth doing now on it (chosen by simple rules, see
+ * today.ts). When nothing is waiting, the night shift's picture shows the desk cleared.
+ */
+function Desk({ greeting, action, problem }: { greeting: string; action: NextAction | null; problem: ReactNode }) {
   const org = useOrg();
   const now = useNow();
-  if (!action) return <Skeleton className="h-36 rounded-[var(--radius-panel)]" />;
-  const urgent = action.kind === "deadline";
+  const night = useTheme() === "dark";
+  const urgent = action?.kind === "deadline";
+  const clear = action?.kind === "clear";
   return (
-    <motion.section
+    <section
       data-wren-target="next-action"
-      data-perch-x="72"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, ease: EASE }}
-      className={cn("panel relative overflow-hidden border-l-4 p-5 sm:p-7", urgent ? "border-soon/40" : action.kind === "clear" ? "" : "border-accent/40")}
+      data-perch-x="120"
+      className="relative isolate overflow-hidden rounded-3xl border border-hairline bg-bg-deep"
       aria-labelledby="next-title"
     >
-      <span aria-hidden className={cn("absolute -top-16 -right-16 size-48 rounded-full blur-3xl", urgent ? "bg-soon-soft" : "bg-accent-soft")} />
-      <div className="relative flex items-start gap-4">
-        <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl", urgent ? "bg-soon-soft text-soon" : "bg-accent-soft text-accent")}>
-          {ACTION_ICON[action.kind]}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium tracking-[0.06em] text-muted uppercase">{action.kind === "clear" ? "All clear" : "Do this next"}</p>
-          <h2 id="next-title" className="mt-2 text-xl leading-snug font-semibold">
-            {action.title}
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            {action.body}
-            {action.due ? <span className="tabular ml-1 font-mono text-soon">{countdown(action.due, now)} left.</span> : null}
-          </p>
-          {action.to ? (
-            <Button asChild variant={action.kind === "clear" ? "secondary" : "primary"} className="mt-4">
-              <Link to={action.to} params={{ orgId: org.id, oppId: action.oppId ?? "" }} search={action.search ?? {}}>
-                {action.cta} <ArrowRight className="size-4" />
-              </Link>
-            </Button>
-          ) : null}
+      <div className="absolute inset-x-0 top-0 -z-10 h-44 md:h-full" aria-hidden>
+        {clear && night ? <Scene name="office-dawn" widths={[1100, 1800]} ratio={21 / 9} focus={0.68} priority /> : <Office still wren={false} />}
+        <div className="absolute inset-0 hidden bg-gradient-to-r from-bg via-bg/85 via-38% to-transparent to-66% md:block" />
+        <div className="absolute inset-0 bg-gradient-to-t from-bg-deep to-transparent to-60% md:hidden" />
+      </div>
+      <div className="flex min-h-[19rem] flex-col p-5 pt-40 sm:p-8 md:max-w-[min(34rem,49%)] md:pt-8">
+        <p className="text-sm text-muted">{new Intl.DateTimeFormat("en-IE", { weekday: "long", day: "numeric", month: "long" }).format(now)}</p>
+        <h1 className="mt-1 text-[clamp(1.6rem,2.6vw,2.15rem)] leading-tight font-semibold tracking-[-0.025em] text-balance">{greeting}</h1>
+        <div className="mt-auto pt-7">
+          {problem ?? (action ? (
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease: EASE }}>
+              <p className={cn("flex items-center gap-2 text-sm font-medium", urgent ? "text-soon" : "text-accent")}>
+                {ACTION_ICON[action.kind]} {clear ? "All clear" : "Do this next"}
+              </p>
+              <h2 id="next-title" className="mt-1.5 line-clamp-3 text-xl leading-snug font-semibold">
+                {action.title}
+              </h2>
+              <p className="mt-1 text-[0.9375rem] leading-relaxed">
+                {action.body}
+                {action.due ? <span className="tabular ml-1 font-medium text-soon">{countdown(action.due, now)} left.</span> : null}
+              </p>
+              {action.to ? (
+                <Button asChild size="lg" variant={clear ? "secondary" : "primary"} className="mt-5">
+                  <Link to={action.to} params={{ orgId: org.id, oppId: action.oppId ?? "" }} search={action.search ?? {}}>
+                    {action.cta} <ArrowRight className="size-4" />
+                  </Link>
+                </Button>
+              ) : null}
+            </motion.div>
+          ) : (
+            <div className="flex flex-col gap-3" role="status" aria-label="Loading">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-6 w-64" />
+              <Skeleton className="h-4 w-80 max-w-full" />
+              <Skeleton className="mt-3 h-11 w-44 rounded-full" />
+            </div>
+          ))}
         </div>
       </div>
-    </motion.section>
+    </section>
   );
 }
 
-function Kpi({
-  index,
-  label,
-  value,
-  icon,
-  to,
-  accent,
-  warn,
-  hint,
-}: {
-  index: number;
-  label: string;
-  value: number | undefined;
-  icon: ReactNode;
-  to: "/o/$orgId/approvals" | "/o/$orgId/opportunities" | "/o/$orgId/deadlines" | "/o/$orgId/notices";
-  accent?: boolean;
-  warn?: boolean;
-  hint?: ReactNode;
-}) {
+type Screen = "/o/$orgId/approvals" | "/o/$orgId/opportunities" | "/o/$orgId/deadlines" | "/o/$orgId/notices" | "/o/$orgId/audit";
+
+function Kpi({ label, value, to, warn, hint }: { label: string; value: number | undefined; to: Screen; warn?: boolean; hint?: ReactNode }) {
   const org = useOrg();
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, delay: index * 0.05, ease: EASE }}>
-      <Link
-        to={to}
-        params={{ orgId: org.id }}
-        className={cn(
-          "panel group flex h-full flex-col gap-3 p-4 transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-hairline-strong",
-          accent && value ? "border-accent/40" : undefined,
-        )}
-      >
-        <span className="flex items-center justify-between gap-2 text-sm text-muted">
-          {label}
-          <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg bg-surface-2", accent && value ? "text-accent" : warn ? "text-soon" : "text-muted")}>
-            {icon}
-          </span>
-        </span>
-        <span className="text-[2rem] leading-none font-semibold tracking-[-0.02em]">
-          {value === undefined ? <Skeleton className="h-8 w-12" /> : <Ticker value={value} />}
-        </span>
-        {hint ? <span className="text-xs text-muted">{hint}</span> : null}
-      </Link>
-    </motion.div>
+    <Link to={to} params={{ orgId: org.id }} className="group flex flex-col gap-1 border-hairline px-5 py-4 transition-colors hover:bg-surface-2 focus-visible:-outline-offset-2">
+      <span className="text-sm text-muted group-hover:text-text">{label}</span>
+      <span className={cn("text-[1.75rem] leading-none font-semibold tracking-[-0.02em]", warn && "text-soon")}>
+        {value === undefined ? <Skeleton className="h-7 w-12" /> : <Ticker value={value} />}
+      </span>
+      <span className="text-xs text-muted">{hint ?? " "}</span>
+    </Link>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number | undefined }) {
+/** A titled part of the page with a link to the full screen. Space separates the parts, not boxes in boxes. */
+function Block({ title, to, link, className, children }: { title: string; to: Screen; link: string; className?: string; children: ReactNode }) {
+  const org = useOrg();
   return (
-    <div className="flex flex-col justify-between gap-2 rounded-lg bg-surface-2/60 px-3 py-2.5">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="tabular font-mono text-2xl leading-none">{value ?? "–"}</dd>
-    </div>
-  );
-}
-
-/** How decided tenders turned out, so the outcome bars read as a result rather than loose numbers. */
-function PipelineOutcome({ byStatus }: { byStatus: Record<string, number> }) {
-  const won = byStatus.won ?? 0;
-  const lost = byStatus.lost ?? 0;
-  const open = (byStatus.new ?? 0) + (byStatus.bid ?? 0) + (byStatus.submitted ?? 0);
-  const decided = won + lost;
-  return (
-    <div className="mt-auto pt-4">
-      <p className="border-t border-hairline pt-3 text-sm text-muted">
-        <span className="tabular font-mono text-text">{open}</span> still open.{" "}
-        {decided ? (
-          <>
-            Won <span className="tabular font-mono text-text">{won}</span> of {plural(decided, "awarded tender")} (
-            <span className="tabular font-mono text-text">{Math.round((won / decided) * 100)}%</span>).
-          </>
-        ) : (
-          "No awards yet."
-        )}
-      </p>
-    </div>
-  );
-}
-
-function Card({ title, subtitle, action, children }: { title: ReactNode; subtitle?: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel flex flex-col p-5">
-      <header className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-medium">{title}</h2>
-          {subtitle ? <p className="text-xs text-muted">{subtitle}</p> : null}
-        </div>
-        {action}
+    <section className={className}>
+      <header className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
+        <Link to={to} params={{ orgId: org.id }} className="shrink-0 py-1 text-sm text-accent underline-offset-4 hover:underline">
+          {link}
+        </Link>
       </header>
       {children}
     </section>

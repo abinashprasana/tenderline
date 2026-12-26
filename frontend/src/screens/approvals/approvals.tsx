@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, ExternalLink, Hand, Inbox, ListChecks, Pencil, Sparkles, ThumbsDown, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ExternalLink, Hand, ListChecks, Pencil, Sparkles, ThumbsDown, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -22,33 +22,25 @@ import {
 import { useCan, useOrg } from "@/app/org";
 import { DeadlineChip } from "@/components/deadline-chip";
 import { FitRing } from "@/components/fit-ring";
-import { AllDone, NoResults } from "@/components/illustrations";
-import { isTyping } from "@/components/shortcuts";
+import { AllDone, EmptyLog, NoResults } from "@/components/illustrations";
+import { ignoresKey } from "@/components/shortcuts";
 import { Term } from "@/components/term";
 import { Badge, STATUS_TONE } from "@/components/ui/badge";
+import { StampMark } from "@/components/stamp-mark";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/field";
 import { EmptyState, ErrorState, Kbd, PageHeader, SkeletonRows, Tooltip } from "@/components/ui/states";
 import { cn } from "@/lib/cn";
-import { ACTION_LABEL, dateTime, humanise, money, relative } from "@/lib/format";
+import { ACTION_LABEL, dateTime, humanise, money, relative, shortTitle, splitTitle } from "@/lib/format";
 import { fitBand, FIT_LABEL, plural, SCREEN } from "@/lib/labels";
 import { NEED } from "@/lib/permissions";
 import { useNow } from "@/lib/use-now";
 
+import { groupByNotice, type NoticeGroup } from "./groups";
 import { PayloadForm, PayloadView, validatePayload, type Payload } from "./payload";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
-
-interface NoticeGroup {
-  noticeId: string;
-  title: string;
-  deadline: string | null | undefined;
-  fit: number | null;
-  /** The notice has been corrected by the buyer at least once. */
-  changed: boolean;
-  proposals: Proposal[];
-}
 
 type Filter = "strong" | "soon" | "changed";
 const FOURTEEN_DAYS = 14 * 86_400_000;
@@ -58,25 +50,6 @@ function matchesFilter(group: NoticeGroup, filter: Filter | undefined, now: numb
   if (filter === "soon") return Boolean(group.deadline) && new Date(group.deadline!).getTime() - now < FOURTEEN_DAYS;
   if (filter === "changed") return group.changed;
   return true;
-}
-
-function groupByNotice(proposals: Proposal[]): NoticeGroup[] {
-  const groups = new Map<string, NoticeGroup>();
-  for (const proposal of proposals) {
-    const group = groups.get(proposal.notice_id) ?? {
-      noticeId: proposal.notice_id,
-      title: proposal.notice_title,
-      deadline: proposal.notice_deadline_at,
-      fit: proposal.fit_score,
-      changed: proposal.notice_version > 1,
-      proposals: [],
-    };
-    group.proposals.push(proposal);
-    group.fit = Math.max(group.fit ?? -1, proposal.fit_score ?? -1);
-    groups.set(proposal.notice_id, group);
-  }
-  const deadlineOf = (g: NoticeGroup) => (g.deadline ? new Date(g.deadline).getTime() : Infinity);
-  return [...groups.values()].sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1) || deadlineOf(a) - deadlineOf(b));
 }
 
 export function Approvals() {
@@ -94,9 +67,12 @@ export function Approvals() {
   // notice that moved into its place is selected, like the next message in a mail client.
   const [pinned, setPinned] = useState<{ id?: string; index: number }>({ index: 0 });
   const wanted = search.notice ?? pinned.id;
-  const selected = groups.find((g) => g.noticeId === wanted) ?? groups[Math.min(pinned.index, groups.length - 1)];
+  // While "Approve all" or "Not for us" is open, its notice stays put even though its actions leave the list,
+  // so a partly failed result is still there to read.
+  const [held, setHeld] = useState<NoticeGroup | null>(null);
+  const selected = held ?? groups.find((g) => g.noticeId === wanted) ?? groups[Math.min(pinned.index, groups.length - 1)];
   const selectedIndex = selected ? groups.indexOf(selected) : 0;
-  if (selected && (pinned.id !== selected.noticeId || pinned.index !== selectedIndex)) {
+  if (selected && !held && (pinned.id !== selected.noticeId || pinned.index !== selectedIndex)) {
     setPinned({ id: selected.noticeId, index: selectedIndex });
   }
   const [running, setRunning] = useState<string[]>([]);
@@ -113,7 +89,7 @@ export function Approvals() {
   // j / k move between notices, like a mail client.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (isTyping(event) || decided || groups.length === 0) return;
+      if (ignoresKey(event) || decided || groups.length === 0) return;
       const index = groups.findIndex((g) => g.noticeId === selected?.noticeId);
       if (event.key === "j") select(groups[Math.min(index + 1, groups.length - 1)]?.noticeId);
       if (event.key === "k") select(groups[Math.max(index - 1, 0)]?.noticeId);
@@ -126,6 +102,7 @@ export function Approvals() {
     <>
       <PageHeader
         title={SCREEN.decide}
+        art="stamp"
         description="The assistant suggests; nothing happens until someone here approves it."
         intro={{
           id: "decide",
@@ -163,13 +140,13 @@ export function Approvals() {
         <DecidedList />
       ) : pending.isPending ? (
         <SkeletonRows rows={5} />
-      ) : pending.isError ? (
+      ) : pending.isLoadingError ? (
         <ErrorState error={pending.error} onRetry={() => void pending.refetch()} />
-      ) : allGroups.length === 0 && running.length === 0 ? (
+      ) : allGroups.length === 0 && running.length === 0 && !held ? (
         <div className="panel">
           <EmptyState
             illustration={<AllDone />}
-            title={summary.data?.decisions_today ? "All decided. Nicely done." : "Nothing waiting for a decision"}
+            title={"Nothing left on your desk"}
             action={
               <Button asChild variant="secondary">
                 <Link to="/o/$orgId/opportunities" params={{ orgId: org.id }}>
@@ -193,7 +170,7 @@ export function Approvals() {
               </p>
             ) : null}
           </div>
-          {groups.length === 0 && running.length === 0 ? (
+          {groups.length === 0 && running.length === 0 && !held ? (
             <div className="panel">
               <EmptyState
                 illustration={<NoResults />}
@@ -229,7 +206,7 @@ export function Approvals() {
                       ) : null}
                       <FitRing score={group.fit} size={36} />
                       <span className="min-w-0 flex-1">
-                        <span className="line-clamp-2 text-sm font-medium">{group.title || "Untitled notice"}</span>
+                        <span className="line-clamp-2 text-sm font-medium">{shortTitle(group.title)}</span>
                         <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
                           <DeadlineChip at={group.deadline} />
                           <span>{FIT_LABEL[fitBand(group.fit)]}</span>
@@ -243,13 +220,14 @@ export function Approvals() {
           </nav>
 
           <section aria-live="polite" className={cn("min-w-0", showList && "max-lg:hidden")}>
-            <RunningStrip ids={running} onDone={removeRunning} />
+            <RunningActions ids={running} onDone={removeRunning} />
             {selected ? (
               <NoticeDecision
                 key={selected.noticeId}
                 group={selected}
                 onBack={() => setShowList(true)}
                 onDecided={addRunning}
+                onHold={setHeld}
               />
             ) : null}
           </section>
@@ -303,7 +281,17 @@ function FilterChips({
   );
 }
 
-function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBack: () => void; onDecided: (id: string) => void }) {
+function NoticeDecision({
+  group,
+  onBack,
+  onDecided,
+  onHold,
+}: {
+  group: NoticeGroup;
+  onBack: () => void;
+  onDecided: (id: string) => void;
+  onHold: (group: NoticeGroup | null) => void;
+}) {
   const org = useOrg();
   const notice = useNotice(group.noticeId);
   const members = useMembers(org.id);
@@ -315,7 +303,7 @@ function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBa
   // a / e / r act on the highlighted action card.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (isTyping(event) || !active || !canDecide) return;
+      if (ignoresKey(event) || !active || !canDecide) return;
       const card = cards.current[active];
       if (!card) return;
       if (event.key === "a") card.approve();
@@ -341,11 +329,12 @@ function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBa
         <div className="flex items-start gap-4">
           <FitRing score={group.fit} size={52} />
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg leading-snug font-semibold">{group.title || "Untitled notice"}</h2>
+            <h2 className="text-[clamp(1.15rem,1.7vw,1.4rem)] leading-snug font-semibold tracking-[-0.01em]">{shortTitle(group.title)}</h2>
+            {splitTitle(group.title).category ? <p className="mt-1.5 text-sm">{splitTitle(group.title).category}</p> : null}
             <p className="mt-1 text-sm text-muted">
               {n ? (
                 <>
-                  {n.buyer_name ?? "Buyer not stated"} · {money(n.estimated_value, n.currency)} · {n.country ?? "—"}
+                  {[n.buyer_name ?? "Buyer not stated", money(n.estimated_value, n.currency), n.country].filter(Boolean).join(", ")}
                 </>
               ) : (
                 "Loading notice…"
@@ -358,7 +347,7 @@ function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBa
                   {code}
                 </Badge>
               ))}
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="ghost" size="sm" className="-ml-1">
                 <Link to="/o/$orgId/notices" params={{ orgId: org.id }} search={{ notice: group.noticeId }}>
                   Notice details
                 </Link>
@@ -375,23 +364,26 @@ function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBa
         </div>
 
         {assessment ? (
-          <div className="mt-5 grid gap-4 rounded-xl border border-agent/25 bg-agent-soft p-4 xl:grid-cols-2">
-            <p className="text-xs font-medium text-agent xl:col-span-2">AI assessment · Review alongside the source notice</p>
+          <div className="note mt-6 grid gap-x-8 gap-y-4 rounded-xl p-5 xl:grid-cols-2">
+            <p className="flex flex-wrap items-center gap-2 font-semibold xl:col-span-2">
+              The assistant's note <AgentLabel />
+            </p>
             <AgentList title="Why it may fit" items={assessment.reasons} icon={<Check className="size-3.5 text-won" />} />
             <AgentList title="Risks" items={assessment.risks} icon={<AlertTriangle className="size-3.5 text-soon" />} />
           </div>
         ) : null}
       </div>
 
-      <BulkBar group={group} canDecide={canDecide} onDecided={onDecided} />
-      <h3 className="px-1 text-sm font-medium text-muted">Suggested actions, one by one</h3>
-      <motion.ul layout className="flex flex-col gap-3">
+      <BulkBar group={group} canDecide={canDecide} onDecided={onDecided} onHold={onHold} />
+      <h3 className="mt-2 px-1 font-semibold">Suggested actions, one by one</h3>
+      <ul className="flex flex-col gap-3">
         <AnimatePresence initial={false}>
           {group.proposals.map((proposal) => (
             <motion.li
               key={proposal.id}
-              layout
-              exit={{ opacity: 0, height: 0, marginBottom: -12, transition: { duration: 0.32, ease: EASE } }}
+              // A moment to see the stamp, then the card folds away and the ones below follow it up.
+              className="overflow-hidden"
+              exit={{ opacity: 0, height: 0, marginBottom: -12, transition: { duration: 0.28, delay: 0.45, ease: EASE } }}
               onFocusCapture={() => setActive(proposal.id)}
               onMouseEnter={() => setActive(proposal.id)}
             >
@@ -405,11 +397,15 @@ function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBa
                 highlighted={active === proposal.id}
                 canDecide={canDecide}
                 onDecided={onDecided}
+                // The last action takes the notice with it: hold it on screen until its stamp has landed.
+                onKeep={(keep) => {
+                  if (group.proposals.length === 1) onHold(keep ? group : null);
+                }}
               />
             </motion.li>
           ))}
         </AnimatePresence>
-      </motion.ul>
+      </ul>
       {canDecide ? (
         <p className="hidden items-center gap-1.5 px-1 text-xs text-faint lg:flex">
           <Kbd>a</Kbd> approve <Kbd>e</Kbd> edit <Kbd>r</Kbd> reject the highlighted action
@@ -422,14 +418,11 @@ function NoticeDecision({ group, onBack, onDecided }: { group: NoticeGroup; onBa
 function AgentList({ title, items, icon }: { title: string; items: string[]; icon: ReactNode }) {
   return (
     <div>
-      <div className="mb-2 flex items-center gap-2">
-        <h4 className="text-sm font-medium">{title}</h4>
-        <AgentLabel />
-      </div>
+      <h3 className="mb-2 text-sm font-medium text-muted">{title}</h3>
       {items.length ? (
         <ul className="flex flex-col gap-1.5">
           {items.map((item, index) => (
-            <li key={index} className="flex gap-2 text-sm leading-snug text-muted">
+            <li key={index} className="flex gap-2 text-sm leading-snug">
               <span className="mt-0.5 shrink-0">{icon}</span>
               <span>{item}</span>
             </li>
@@ -470,8 +463,10 @@ const ActionCard = forwardRef<
     highlighted: boolean;
     canDecide: boolean;
     onDecided: (id: string) => void;
+    /** Asks for the notice to stay on screen while an approval is sent and stamped. */
+    onKeep: (keep: boolean) => void;
   }
->(function ActionCard({ proposal, members, deadline, highlighted, canDecide, onDecided }, ref) {
+>(function ActionCard({ proposal, members, deadline, highlighted, canDecide, onDecided, onKeep }, ref) {
   const org = useOrg();
   const approve = useApprove(org.id);
   const editApprove = useEditApprove(org.id);
@@ -480,13 +475,26 @@ const ActionCard = forwardRef<
   const [draft, setDraft] = useState<Payload>(proposal.payload);
   const [reason, setReason] = useState("");
   const [comment, setComment] = useState("");
+  const [stamped, setStamped] = useState(false);
   const errors = validatePayload(proposal.action_type, draft);
   const serverErrors = Boolean(editApprove.error);
-  const busy = approve.isPending || editApprove.isPending || reject.isPending;
+  const busy = approve.isPending || editApprove.isPending || reject.isPending || stamped;
 
+  /** Sends an approval, then stamps the card and lets it be seen for a moment. */
+  const andStamp = async (send: () => Promise<unknown>) => {
+    onKeep(true);
+    try {
+      await send();
+    } catch (error) {
+      onKeep(false);
+      throw error;
+    }
+    setStamped(true);
+    window.setTimeout(() => onKeep(false), 900);
+  };
   const doApprove = async () => {
-    if (busy) return;
-    await approve.mutateAsync({ id: proposal.id });
+    if (busy || stamped) return;
+    await andStamp(() => approve.mutateAsync({ id: proposal.id }));
     onDecided(proposal.id);
   };
   useImperativeHandle(ref, () => ({
@@ -498,17 +506,13 @@ const ActionCard = forwardRef<
   return (
     <div
       className={cn(
-        "panel p-4 transition-[border-color,box-shadow] duration-200 sm:p-5",
+        "panel relative p-4 transition-[border-color,box-shadow] duration-200 sm:p-5",
         highlighted && "border-hairline-strong",
       )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-medium">{ACTION_LABEL[proposal.action_type] ?? humanise(proposal.action_type)}</p>
-          <p className="mt-0.5 text-xs text-faint">Proposed {relative(proposal.created_at)}</p>
-        </div>
-        <AgentLabel />
-      </div>
+      {stamped ? <StampMark className="absolute top-3 right-4 size-24" /> : null}
+      <p className="font-medium">{ACTION_LABEL[proposal.action_type] ?? humanise(proposal.action_type)}</p>
+      <p className="mt-0.5 text-xs text-muted">Suggested by the assistant, {relative(proposal.created_at)}</p>
       <div className="mt-3">
         <PayloadView action={proposal.action_type} payload={proposal.payload} members={members} deadline={deadline} />
       </div>
@@ -518,7 +522,7 @@ const ActionCard = forwardRef<
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {canDecide ? (
           <>
-            <Button variant="primary" size="sm" pending={approve.isPending} disabled={busy} onClick={() => void doApprove().catch(() => {})}>
+            <Button size="sm" className="border-accent/40 text-accent hover:border-accent" pending={approve.isPending} disabled={busy} onClick={() => void doApprove().catch(() => {})}>
               <Check className="size-3.5" /> Approve
             </Button>
             <Button size="sm" disabled={busy} onClick={() => setDialog("edit")}>
@@ -550,7 +554,7 @@ const ActionCard = forwardRef<
               disabled={Object.keys(errors).length > 0}
               onClick={async () => {
                 try {
-                  await editApprove.mutateAsync({ id: proposal.id, payload: draft, comment });
+                  await andStamp(() => editApprove.mutateAsync({ id: proposal.id, payload: draft, comment }));
                 } catch {
                   return; // the error is shown in the dialog and the draft is kept
                 }
@@ -608,45 +612,33 @@ const ActionCard = forwardRef<
   );
 });
 
-/** After approval the server runs the action in the background; this follows each one until it finishes. */
-function RunningStrip({ ids, onDone }: { ids: string[]; onDone: (id: string) => void }) {
-  if (ids.length === 0) return null;
-  return (
-    <ul className="mb-4 flex flex-col gap-2">
-      <AnimatePresence initial={false}>
-        {ids.map((id) => (
-          <motion.li key={id} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            <RunningItem id={id} onDone={onDone} />
-          </motion.li>
-        ))}
-      </AnimatePresence>
-    </ul>
-  );
+/**
+ * After approval the server runs the action in the background. This follows each one and reports in a single
+ * message that changes from running to done, so the page itself never moves while someone is reading it.
+ */
+function RunningActions({ ids, onDone }: { ids: string[]; onDone: (id: string) => void }) {
+  return ids.map((id) => <RunningAction key={id} id={id} onDone={onDone} />);
 }
 
-function RunningItem({ id, onDone }: { id: string; onDone: (id: string) => void }) {
+function RunningAction({ id, onDone }: { id: string; onDone: (id: string) => void }) {
   const org = useOrg();
   const proposal = useProposal(org.id, id);
   const status = proposal.data?.status;
-  const label = proposal.data ? (ACTION_LABEL[proposal.data.action_type] ?? humanise(proposal.data.action_type)) : "Action";
+  const label = proposal.data ? (ACTION_LABEL[proposal.data.action_type] ?? humanise(proposal.data.action_type)) : null;
   const result = proposal.data?.result;
 
   useEffect(() => {
-    if (status !== "executed" && status !== "failed") return;
-    // The toast id makes this idempotent if the effect runs twice.
-    if (status === "executed") toast.success(`${label}: done`, { id: `run-${id}` });
-    else toast.error(`${label} could not run. ${describeResult(result)}`, { id: `run-${id}` });
-    const timer = window.setTimeout(() => onDone(id), 2500);
-    return () => window.clearTimeout(timer);
+    if (!label) return;
+    // One toast id per action: the same message is updated, never stacked.
+    if (status === "executed") toast.success(`${label}: done`, { id: `run-${id}`, duration: 4000 });
+    else if (status === "failed") toast.error(`${label} could not run. ${describeResult(result)}`, { id: `run-${id}`, duration: 10_000 });
+    else {
+      toast.loading(`${label}: running`, { id: `run-${id}` });
+      return;
+    }
+    onDone(id);
   }, [status, label, id, onDone, result]);
-
-  return (
-    <div className="panel flex items-center gap-3 px-4 py-3 text-sm">
-      <Badge tone={STATUS_TONE[status ?? "approved"] ?? "neutral"}>{humanise(status ?? "approved")}</Badge>
-      <span className="flex-1 truncate">{label}</span>
-      <span className="text-xs text-faint">{proposal.data?.decided_at ? `approved ${dateTime(proposal.data.decided_at)}` : ""}</span>
-    </div>
-  );
+  return null;
 }
 
 function describeResult(result: unknown): string {
@@ -659,11 +651,11 @@ function DecidedList() {
   const all = useProposals(org.id, {});
   const items = (all.data?.items ?? []).filter((p) => p.status !== "pending");
   if (all.isPending) return <SkeletonRows rows={6} />;
-  if (all.isError) return <ErrorState error={all.error} onRetry={() => void all.refetch()} />;
+  if (all.isLoadingError) return <ErrorState error={all.error} onRetry={() => void all.refetch()} />;
   if (items.length === 0)
     return (
       <div className="panel">
-        <EmptyState icon={<Inbox className="size-5" />} title="No decisions yet">
+        <EmptyState illustration={<EmptyLog />} title="No decisions yet">
           Approved and rejected proposals are listed here, with who decided and when.
         </EmptyState>
       </div>
@@ -682,7 +674,7 @@ function DecidedList() {
         <tbody>
           {items.map((p) => (
             <tr key={p.id} className="border-b border-hairline last:border-0">
-              <td className="max-w-[22rem] truncate px-4 py-3">{p.notice_title || "Untitled notice"}</td>
+              <td className="max-w-[22rem] truncate px-4 py-3">{shortTitle(p.notice_title)}</td>
               <td className="px-4 py-3 text-muted">{ACTION_LABEL[p.action_type] ?? humanise(p.action_type)}</td>
               <td className="px-4 py-3">
                 <Badge tone={STATUS_TONE[p.status] ?? "neutral"}>{humanise(p.status)}</Badge>
@@ -709,7 +701,18 @@ interface BulkResult {
  * only saves clicking the same button three times. Each action is sent on its own, with its own
  * idempotency key, so one refusal does not block the others and the result is shown per action.
  */
-function BulkBar({ group, canDecide, onDecided }: { group: NoticeGroup; canDecide: boolean; onDecided: (id: string) => void }) {
+function BulkBar({
+  group,
+  canDecide,
+  onDecided,
+  onHold,
+}: {
+  group: NoticeGroup;
+  canDecide: boolean;
+  onDecided: (id: string) => void;
+  /** Keeps this notice selected, as it is now, until called again with null. */
+  onHold: (group: NoticeGroup | null) => void;
+}) {
   const org = useOrg();
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"approve" | "reject" | null>(null);
@@ -742,6 +745,7 @@ function BulkBar({ group, canDecide, onDecided }: { group: NoticeGroup; canDecid
       if (failed.length === 0) {
         setDialog(null);
         setResults(null);
+        onHold(null);
         toast.success(mode === "approve" ? `Approved ${plural(out.length, "action")}. They are running now.` : "Marked as not for us. Nothing was run.");
       } else {
         setResults(out);
@@ -751,9 +755,15 @@ function BulkBar({ group, canDecide, onDecided }: { group: NoticeGroup; canDecid
   });
 
   if (!canDecide || group.proposals.length < 2) return null;
+  const open = (which: "approve" | "reject") => {
+    onHold(group);
+    setDialog(which);
+  };
   const close = () => {
+    if (run.isPending) return; // the result is about to appear here
     setDialog(null);
     setResults(null);
+    onHold(null);
   };
   const label = (p: Proposal) => ACTION_LABEL[p.action_type] ?? humanise(p.action_type);
 
@@ -763,10 +773,10 @@ function BulkBar({ group, canDecide, onDecided }: { group: NoticeGroup; canDecid
         <span className="font-medium">Decide this notice in one go</span>
         <span className="block text-muted">{plural(group.proposals.length, "suggested action")}. Or go through them below.</span>
       </p>
-      <Button variant="primary" data-wren-target="approve-all" onClick={() => setDialog("approve")}>
+      <Button variant="primary" data-wren-target="approve-all" onClick={() => open("approve")}>
         <Check className="size-4" /> Approve all ({group.proposals.length})
       </Button>
-      <Button onClick={() => setDialog("reject")}>
+      <Button onClick={() => open("reject")}>
         <ThumbsDown className="size-4" /> Not for us
       </Button>
 

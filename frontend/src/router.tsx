@@ -11,7 +11,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/hooks";
 import { getSession } from "@/auth/session";
 import { RootLayout } from "@/app/root-layout";
-import { NotFound, RouteError } from "@/app/route-states";
+import { Loading, NotFound, RouteError } from "@/app/route-states";
 
 /** Uses the cached list unless it is older than 30 s or was invalidated (for example after creating an org). */
 function loadOrgs(queryClient: QueryClient) {
@@ -252,6 +252,10 @@ export function makeRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree,
     context: { queryClient },
+    // Quick pages never show it; when it does appear it stays long enough not to flash.
+    defaultPendingComponent: Loading,
+    defaultPendingMs: 400,
+    defaultPendingMinMs: 500,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,

@@ -47,7 +47,7 @@ export type GuideSection =
 export const GUIDANCE: Record<GuideSection, Guidance> = {
   today: {
     title: "A little help with your day",
-    body: "Start with the card marked Do this next. It picks the most useful thing to do now: a close deadline, a strong fit or a tender the buyer changed.",
+    body: "Start with the step on your desk, marked Do this next. It picks the most useful thing to do now: a close deadline, a strong fit or a tender the buyer changed.",
     tips: ["The number next to To decide is how many notices wait for you.", "Press Ctrl+K to search notices or run an action from anywhere.", "Since your last visit shows what the assistant did while you were away."],
     links: [
       { to: "/o/$orgId/approvals", label: "Decide waiting notices" },
@@ -194,8 +194,8 @@ export const TASKS: GuideTask[] = [
   { label: "Check when notices were collected", words: "data sources ted etenders ingestion stale import", to: "/o/$orgId/ingestion", where: "The last run and any failures are listed." },
   { label: "Invite a teammate", words: "member user add team role reviewer", to: "/o/$orgId/settings", where: "Owners add people under Team.", target: "team" },
   { label: "Improve the fit scores", words: "company profile description capabilities certifications", to: "/o/$orgId/settings", where: "Describe your company under Company profile.", target: "company-profile" },
-  { label: "Switch between light and dark", words: "theme dark mode light mode colours appearance", to: "/o/$orgId/settings", where: "Under Your preferences, or the sun and moon button at the top." },
-  { label: "See what to do next", words: "today home start overview dashboard", to: "/o/$orgId", where: "The Do this next card picks the most useful step.", target: "next-action" },
+  { label: "Switch between light and dark", words: "theme dark mode light mode colours appearance", to: "/o/$orgId/settings", where: "Under Appearance, or the sun and moon button at the top." },
+  { label: "See what to do next", words: "today home start overview dashboard", to: "/o/$orgId", where: "The step on your desk is the most useful one.", target: "next-action" },
 ];
 
 /** Tasks for what someone typed: every word must appear in the label or its other words. Best first. */

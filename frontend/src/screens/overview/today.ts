@@ -1,4 +1,5 @@
-import type { AuditEntry, Deadline, Opportunity, Proposal } from "@/api/hooks";
+import type { AuditEntry, Opportunity, Proposal, UpcomingDeadline } from "@/api/hooks";
+import { shortTitle } from "@/lib/format";
 import { plural } from "@/lib/labels";
 
 export interface NextAction {
@@ -14,6 +15,8 @@ export interface NextAction {
 }
 
 const THREE_DAYS = 3 * 86_400_000;
+/** Nothing is left to prepare for these. The same set as CLOSED in src/tenderline/opportunities.py. */
+const CLOSED = ["no_bid", "won", "lost"];
 
 /**
  * The single most useful thing to do now. Rules, in order:
@@ -27,18 +30,16 @@ const THREE_DAYS = 3 * 86_400_000;
  */
 export function nextAction(input: {
   now: number;
-  deadlines: Deadline[];
+  deadlines: UpcomingDeadline[];
   pending: Proposal[];
   opportunities: Opportunity[];
   watchlists: number;
   assessing: number;
-  titles: Map<string, string>;
 }): NextAction {
-  const { now, deadlines, pending, opportunities, watchlists, assessing, titles } = input;
+  const { now, deadlines, pending, opportunities, watchlists, assessing } = input;
 
-  const open = new Set(opportunities.filter((o) => o.allowed_transitions.length > 0).map((o) => o.id));
   const soonest = deadlines
-    .filter((d) => !d.fired_at && open.has(d.opportunity_id))
+    .filter((d) => !d.fired_at && !CLOSED.includes(d.opportunity_status))
     .map((d) => ({ d, at: new Date(d.due_at).getTime() }))
     .filter(({ at }) => at >= now && at - now <= THREE_DAYS)
     .sort((a, b) => a.at - b.at)[0];
@@ -46,7 +47,7 @@ export function nextAction(input: {
     const what = soonest.d.kind === "submission" ? "The submission deadline" : soonest.d.kind === "reminder" ? "A reminder" : "A deadline";
     return {
       kind: "deadline",
-      title: titles.get(soonest.d.opportunity_id) ?? "A tender you track",
+      title: soonest.d.opportunity_title ? shortTitle(soonest.d.opportunity_title) : "A tender you track",
       body: `${what} is close.`,
       cta: "Open the tender",
       to: "/o/$orgId/opportunities/$oppId",
@@ -74,7 +75,7 @@ export function nextAction(input: {
     return {
       kind: "changed",
       title: "A buyer changed a tender you track",
-      body: `${changed.notice_title || "A tracked tender"} was corrected. Check what is different.`,
+      body: `${changed.notice_title ? shortTitle(changed.notice_title) : "A tracked tender"} was corrected. Check what is different.`,
       cta: "See what changed",
       to: "/o/$orgId/opportunities/$oppId",
       oppId: changed.id,

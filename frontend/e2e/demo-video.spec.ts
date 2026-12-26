@@ -3,7 +3,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from "@pla
 /**
  * Records the product walkthrough (1920x1080, dark theme): a new company getting started, then a
  * company a few days in using every main screen. Run on demand against the local demo stack:
- *   DEMO=1 DEMO_OWNER=orla E2E_BASE_URL=http://localhost:8090 npx playwright test demo-video
+ *   DEMO=1 DEMO_OWNER=orla E2E_BASE_URL=http://localhost:8086 npx playwright test demo-video
  * The pointer, typing and scrolling are paced like a person: curved, eased pointer moves in real time,
  * uneven gaps between key presses, and smooth scrolling.
  */
@@ -36,7 +36,7 @@ const OVERLAY = () => {
         border:1px solid rgba(95,214,192,.45);box-shadow:0 18px 50px -18px rgba(0,0,0,.7);pointer-events:none}
       #demo-caption small{display:block;font-weight:500;font-size:16px;color:#a9c2cb;margin-top:2px}
       #demo-card{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;
-        background:radial-gradient(60rem 40rem at 30% 20%,#0f4f4a,transparent 60%),#07131a;color:#eef6f7;
+        background:linear-gradient(90deg,rgba(7,19,24,.94),rgba(7,19,24,.72)),url(/art/office-night-2160.webp) center/cover;color:#eef6f7;
         font-family:"Schibsted Grotesk Variable",system-ui,sans-serif;transition:opacity .6s ease}
       #demo-card h1{font-size:76px;margin:0;letter-spacing:-.03em} #demo-card p{font-size:28px;color:#9ec3c9;margin:.4em 0 0}
       #demo-card .chapter{font-size:20px;letter-spacing:.14em;text-transform:uppercase;color:#5fd6c0;margin:0 0 .6em}`;
@@ -230,6 +230,27 @@ async function openDialog(page: Page, control: Locator) {
   return dialog;
 }
 
+/** Picks up the stamp on the landing page and puts it down on the letter. */
+async function dragStamp(page: Page) {
+  const stamp = page.locator("[data-stamp]");
+  await moveTo(page, stamp);
+  const letter = (await page.getByTestId("example-letter").boundingBox())!;
+  await page.mouse.down();
+  const from = { ...mouse };
+  const to = { x: letter.x + letter.width * 0.72, y: letter.y + letter.height * 0.45 };
+  const start = Date.now();
+  for (;;) {
+    const t = Math.min(1, (Date.now() - start) / 1100);
+    const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    await page.mouse.move(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e - Math.sin(Math.PI * e) * 40);
+    if (t >= 1) break;
+    await pause(page, 8);
+  }
+  await pause(page, 250);
+  await page.mouse.up();
+  mouse = to;
+}
+
 async function newContext(browser: import("@playwright/test").Browser, dir: string): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: { width: W, height: H },
@@ -253,12 +274,17 @@ test("record the Tenderline walkthrough @video", async ({ browser, baseURL }) =>
   /* ================================================================== what it is */
   await page.goto("/");
   await card(page, "Tenderline", "Public tenders worth your time, found for you and decided by you", 3400);
-  await say(page, "Tenderline watches Irish and EU tender notices for your company", "An assistant assesses each one, and nothing happens until a person approves it", 4000);
-  await scroll(page, 900);
-  await say(page, "Every new notice goes through the same steps", "Matched to your watchlists, assessed, then decided by someone on your team", 4000);
-  await scroll(page, 320);
-  await say(page, "Visitors can try one decision on the page, step by step", undefined, 2800);
-  await scroll(page, -1320);
+  await pause(page, 2600); // the last letters land and Wren looks up
+  await say(page, "Tenderline reads new public notices from TED and eTenders", "It keeps the ones that suit your company and tells you why", 3800);
+  const section = (id: string) => page.locator(id).evaluate((el) => el.closest("section")!.getBoundingClientRect().top);
+  await scroll(page, (await section("#sort-title")) - 10);
+  await say(page, "Most notices are not for you", "Pick a trade and see what is left", 700);
+  await click(page, page.getByRole("button", { name: "IT services", exact: true }), 2600);
+  await scroll(page, (await section("#desk-title")) - 10);
+  await say(page, "Nothing happens until you say yes", "Read the letter, check the reasons, then stamp it", 2200);
+  await dragStamp(page);
+  await pause(page, 2600);
+  await say(page, "", undefined, 200);
 
   /* ================================================================== 1. getting started */
   await card(page, "Getting started", "A new company is set up in about a minute", 2600, "Part 1");
@@ -304,13 +330,12 @@ test("record the Tenderline walkthrough @video", async ({ browser, baseURL }) =>
   await expect(page.getByText("Do this next")).toBeVisible();
 
   /* ------------------------------------------------------------------ Today */
-  await say(page, "Today tells you the one thing to do next", "A close deadline, a strong fit, or a tender the buyer changed", 600);
-  await hover(page, page.getByText("Do this next"), 2600);
-  await say(page, "Beside it: what changed since your last visit, and your progress", undefined, 2600);
-  await scroll(page, 560);
-  await say(page, "The next 30 days, with the nearest deadlines named", "And how the tenders you track are doing", 3400);
+  await say(page, "Today: your desk, with the one thing to do next on it", "A close deadline, a strong fit, or a tender the buyer changed", 600);
+  await hover(page, page.getByText("Do this next"), 2800);
+  await scroll(page, 420);
+  await say(page, "Your best fits and your next deadlines, one click away", undefined, 3400);
   await scroll(page, 480);
-  await say(page, "How well the waiting notices fit, and what the team did lately", undefined, 3200);
+  await say(page, "What happened while you were away, and where your tenders stand", undefined, 3200);
   await scroll(page, -1400);
 
   /* ------------------------------------------------------------------ To decide */
@@ -319,7 +344,7 @@ test("record the Tenderline walkthrough @video", async ({ browser, baseURL }) =>
   await say(page, "Filter by strong fits, closing soon, or changed by the buyer", undefined, 400);
   await click(page, page.getByRole("button", { name: /^Strong fit \d+$/ }), 1800);
   await hover(page, page.getByText("Why it may fit").first(), 400);
-  await say(page, "Read why it fits and the risks, then check each suggested action", "The assistant's text is always marked as a suggestion", 3200);
+  await say(page, "Read why it fits and the risks, then check each suggested action", "The assistant's note is always marked as a suggestion", 3200);
 
   const reminders = page.locator("li", { hasText: "Add deadline reminders" }).first().getByRole("button", { name: "Edit and approve" });
   await noticeWith(page, reminders);
@@ -370,7 +395,7 @@ test("record the Tenderline walkthrough @video", async ({ browser, baseURL }) =>
   await scroll(page, -1600);
 
   /* ------------------------------------------------------------------ Deadlines */
-  await say(page, "Deadlines: everything due across all your tenders, week by week", undefined, 400);
+  await say(page, "Deadlines: everything due across all your tenders", undefined, 400);
   await click(page, page.getByRole("link", { name: /^Deadlines/ }).first(), 2600);
   const day = page.getByRole("region", { name: "Month view" }).getByRole("button", { name: /: [1-9]\d* deadlines?$/ }).first();
   if (await day.count()) {
@@ -418,13 +443,16 @@ test("record the Tenderline walkthrough @video", async ({ browser, baseURL }) =>
   await say(page, "The audit log keeps every suggestion and decision", "Who did what, and when", 400);
   await click(page, page.getByRole("link", { name: "Audit log" }).first(), 1600);
   await click(page, page.getByRole("button", { name: "Details" }).first(), 2600);
+  await say(page, "Each entry names the notice it is about", undefined, 2200);
   await say(page, "Data sources: where notices come from and when they were last collected", undefined, 400);
   await click(page, page.getByRole("link", { name: "Data sources" }).first(), 3000);
   await say(page, "Settings: the company profile the assistant reads, and your team", "Reviewers can decide suggestions; viewers can only look", 400);
   await click(page, page.getByRole("link", { name: "Settings" }).first(), 2600);
-  await scroll(page, 500);
+  await scroll(page, 700);
   await pause(page, 1600);
-  await scroll(page, -800);
+  await scroll(page, 700);
+  await say(page, "Night shift or morning: pick the look you prefer", undefined, 2600);
+  await scroll(page, -1600);
 
   /* ------------------------------------------------------------------ Search anywhere */
   await say(page, "Ctrl and K: jump anywhere, search notices, run common actions", undefined, 600);

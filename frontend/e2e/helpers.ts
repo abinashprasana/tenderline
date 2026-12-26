@@ -78,11 +78,12 @@ export async function waitForProposals(request: APIRequestContext, account: Acco
 /** axe-core with WCAG 2.1 AA rules; any serious or critical finding fails the test. */
 export async function expectAccessible(page: Page, label: string) {
   // Colours are still moving just after a theme switch or an entrance: judge the finished screen.
+  // Scroll-linked animations never finish by themselves, so they are left out.
   await page.evaluate(() =>
     Promise.all(
       document
         .getAnimations()
-        .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity)
+        .filter((a) => a.playState === "running" && a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity)
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );

@@ -117,18 +117,23 @@ export function PageHeader({
   description,
   actions,
   intro,
+  art,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   intro?: Intro;
+  /** A small object from the sorting office, by its file name in /art. Decorative. */
+  art?: string;
 }) {
   const [dismissed, setDismissed] = useDismissed(`intro.${intro?.id ?? "none"}`);
   const open = Boolean(intro) && !dismissed;
   return (
     <header className="pb-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-4">
+          {art ? <img src={`/art/${art}.webp`} alt="" className="h-14 w-16 shrink-0 object-contain max-sm:hidden" /> : null}
+          <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-[clamp(1.375rem,2.5vw,1.75rem)] font-semibold tracking-[-0.01em]">
             {title}
             {intro ? (
@@ -148,6 +153,7 @@ export function PageHeader({
             ) : null}
           </h1>
           {description ? <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p> : null}
+          </div>
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>

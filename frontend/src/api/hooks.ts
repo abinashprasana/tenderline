@@ -1,9 +1,11 @@
 import {
   keepPreviousData,
+  matchQuery,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -14,6 +16,7 @@ export type Proposal = Schemas["ProposalOut"];
 export type Opportunity = Schemas["OpportunityOut"];
 export type Notice = Schemas["NoticeOut"];
 export type Deadline = Schemas["DeadlineOut"];
+export type UpcomingDeadline = Schemas["UpcomingDeadlineOut"];
 export type Match = Schemas["MatchOut"];
 export type SavedSearch = Schemas["SearchOut"];
 export type AuditEntry = Schemas["AuditOut"];
@@ -46,6 +49,34 @@ export const keys = {
   cpv: (q: string, divisionsOnly: boolean) => ["cpv", q, divisionsOnly] as const,
 };
 
+/** The most rows one list loads, across pages. Far above what a team tracks or decides in a week. */
+const LIST_CAP = 2000;
+
+/** Follows the cursor until every page is loaded. The API returns at most 200 rows a page, and stopping there hides the rest. */
+async function everyPage<T, P extends { items: T[]; next_cursor: string | null }>(load: (cursor?: string) => Promise<P>): Promise<P> {
+  const first = await load();
+  const items = [...first.items];
+  let cursor = first.next_cursor;
+  while (cursor && items.length < LIST_CAP) {
+    const next = await load(cursor);
+    items.push(...next.items);
+    cursor = next.next_cursor;
+  }
+  return { ...first, items, next_cursor: cursor };
+}
+
+/**
+ * After a change, refresh everything on screen for the organisation but wait only for `first`, the lists the
+ * change shows up in. The button is then free as soon as its own result is visible.
+ */
+function refreshOrg(queryClient: QueryClient, org: string, first: QueryKey[]): Promise<unknown> {
+  void queryClient.invalidateQueries({
+    queryKey: keys.org(org),
+    predicate: (query) => !first.some((queryKey) => matchQuery({ queryKey }, query)),
+  });
+  return Promise.all(first.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+}
+
 /* ------------------------------------------------------------------ account and organisations */
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => unwrap(api.GET("/v1/me")) });
 
@@ -77,36 +108,18 @@ export const useMembers = (org: string) =>
 /* ------------------------------------------------------------------ proposals */
 export type ProposalStatus = "pending" | "approved" | "rejected" | "cancelled" | "executed" | "failed";
 
-/** The most suggestions one list loads, across pages. Far above what a team decides in a week. */
-const PROPOSALS_CAP = 2000;
-
-/**
- * Suggestions for an organisation. The API returns at most 200 per page, so without an explicit
- * `limit` this follows the cursor until every page is loaded (up to PROPOSALS_CAP). Loading only the
- * first page used to hide notices from To decide once more than 200 suggestions were waiting.
- */
+/** Suggestions for an organisation: every page, or a single one when `limit` is given. */
 export const useProposals = (org: string, params: { status?: ProposalStatus; notice_id?: string; limit?: number }) =>
   useQuery({
     queryKey: keys.proposals(org, params),
-    queryFn: async () => {
-      const first = await unwrap(
-        api.GET("/v1/organisations/{org_id}/agent-proposals", {
-          params: { path: { org_id: org }, query: { limit: 200, ...params } },
-        }),
-      );
-      if (params.limit !== undefined) return first;
-      const items = [...first.items];
-      let cursor = first.next_cursor;
-      while (cursor && items.length < PROPOSALS_CAP) {
-        const page = await unwrap(
+    queryFn: () => {
+      const load = (cursor?: string) =>
+        unwrap(
           api.GET("/v1/organisations/{org_id}/agent-proposals", {
-            params: { path: { org_id: org }, query: { limit: 200, ...params, cursor } },
+            params: { path: { org_id: org }, query: { limit: 200, ...params, ...(cursor ? { cursor } : {}) } },
           }),
         );
-        items.push(...page.items);
-        cursor = page.next_cursor;
-      }
-      return { ...first, items, next_cursor: cursor };
+      return params.limit === undefined ? everyPage(load) : load();
     },
     placeholderData: keepPreviousData,
   });
@@ -135,13 +148,14 @@ export const useProposal = (org: string, id: string | undefined) =>
  */
 function useIdempotent<TVars, TData>(
   run: (vars: TVars, key: string) => Promise<TData>,
-  invalidate: (vars: TVars) => QueryKey[],
-  mutationKey?: QueryKey,
+  refresh: (queryClient: QueryClient) => Promise<unknown>,
+  { mutationKey, quiet }: { mutationKey?: QueryKey; quiet?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   const key = useRef<string | null>(null);
   return useMutation({
     mutationKey,
+    meta: { quiet },
     mutationFn: (vars: TVars) => {
       key.current ??= newIdempotencyKey();
       return run(vars, key.current);
@@ -149,8 +163,7 @@ function useIdempotent<TVars, TData>(
     onSuccess: () => {
       key.current = null;
     },
-    onSettled: (_data, _error, vars) =>
-      Promise.all(invalidate(vars).map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
+    onSettled: () => refresh(queryClient),
   });
 }
 
@@ -165,8 +178,8 @@ export const useApprove = (org: string) =>
           body: { comment: comment || null },
         }),
       ),
-    () => [["org", org]],
-    ["approve"],
+    (queryClient) => refreshOrg(queryClient, org, [keys.proposals(org)]),
+    { mutationKey: ["approve"] },
   );
 
 export const useEditApprove = (org: string) =>
@@ -178,8 +191,8 @@ export const useEditApprove = (org: string) =>
           body: { payload, comment: comment || null },
         }),
       ),
-    () => [["org", org]],
-    ["edit-approve"],
+    (queryClient) => refreshOrg(queryClient, org, [keys.proposals(org)]),
+    { mutationKey: ["edit-approve"] },
   );
 
 export const useReject = (org: string) =>
@@ -191,8 +204,8 @@ export const useReject = (org: string) =>
           body: { reason },
         }),
       ),
-    () => [["org", org]],
-    ["reject"],
+    (queryClient) => refreshOrg(queryClient, org, [keys.proposals(org)]),
+    { mutationKey: ["reject"] },
   );
 
 /* ------------------------------------------------------------------ opportunities and deadlines */
@@ -200,11 +213,27 @@ export const useOpportunities = (org: string) =>
   useQuery({
     queryKey: keys.opportunities(org),
     queryFn: () =>
-      unwrap(
-        api.GET("/v1/organisations/{org_id}/opportunities", {
-          params: { path: { org_id: org }, query: { limit: 200 } },
-        }),
+      everyPage((cursor) =>
+        unwrap(
+          api.GET("/v1/organisations/{org_id}/opportunities", {
+            params: { path: { org_id: org }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          }),
+        ),
       ),
+  });
+
+/** The opportunity that tracks one notice, or null when nobody has tracked it yet. */
+export const useTrackedOpportunity = (org: string, noticeId: string) =>
+  useQuery({
+    queryKey: keys.opportunities(org, { noticeId }),
+    queryFn: async () => {
+      const page = await unwrap(
+        api.GET("/v1/organisations/{org_id}/opportunities", {
+          params: { path: { org_id: org }, query: { notice_id: noticeId, limit: 1 } },
+        }),
+      );
+      return page.items[0] ?? null;
+    },
   });
 
 export const useOpportunity = (org: string, id: string) =>
@@ -218,10 +247,12 @@ export const useOpportunity = (org: string, id: string) =>
       ),
   });
 
-export function useSetStatus(org: string) {
+/** `quiet`: the caller explains a refusal itself, so the general error message stays away. */
+export function useSetStatus(org: string, { quiet }: { quiet?: boolean } = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["set-status"],
+    meta: { quiet },
     mutationFn: ({ id, status, reason }: { id: string; status: string; reason?: string }) =>
       unwrap(
         api.PATCH("/v1/organisations/{org_id}/opportunities/{opp_id}/status", {
@@ -229,7 +260,7 @@ export function useSetStatus(org: string) {
           body: { status, reason: reason || null },
         }),
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["org", org] }),
+    onSettled: () => refreshOrg(queryClient, org, [keys.opportunities(org), ["org", org, "opportunity"]]),
   });
 }
 
@@ -242,7 +273,7 @@ export const useTrackNotice = (org: string) =>
           body: { notice_id: noticeId },
         }),
       ),
-    () => [["org", org]],
+    (queryClient) => refreshOrg(queryClient, org, [keys.opportunities(org), ["org", org, "opportunity"]]),
   );
 
 export const useDeadlines = (org: string, withinDays: number) =>
@@ -265,7 +296,7 @@ export const useAddDeadline = (org: string) =>
           body: { due_at: dueAt, note: note || null, kind },
         }),
       ),
-    () => [["org", org]],
+    (queryClient) => refreshOrg(queryClient, org, [["org", org, "opportunity"], ["org", org, "deadlines"]]),
   );
 
 export const useAddReminders = (org: string) =>
@@ -277,7 +308,7 @@ export const useAddReminders = (org: string) =>
           body: { days_before: daysBefore },
         }),
       ),
-    () => [["org", org]],
+    (queryClient) => refreshOrg(queryClient, org, [["org", org, "opportunity"], ["org", org, "deadlines"]]),
   );
 
 export function useDeleteDeadline(org: string) {
@@ -289,7 +320,7 @@ export function useDeleteDeadline(org: string) {
           params: { path: { org_id: org, deadline_id: id } },
         }),
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["org", org] }),
+    onSettled: () => refreshOrg(queryClient, org, [["org", org, "opportunity"], ["org", org, "deadlines"]]),
   });
 }
 
@@ -373,7 +404,7 @@ export const useQualify = (org: string) =>
           params: { path: { org_id: org, match_id: matchId }, header: { "Idempotency-Key": key } },
         }),
       ),
-    () => [["org", org]],
+    (queryClient) => refreshOrg(queryClient, org, [keys.matches(org)]),
   );
 
 export const useSearches = (org: string) =>
@@ -398,7 +429,7 @@ export const useCreateSearch = (org: string) =>
           body,
         }),
       ),
-    () => [["org", org]],
+    (queryClient) => refreshOrg(queryClient, org, [keys.searches(org)]),
   );
 
 export function useReplaceSearch(org: string) {
@@ -411,7 +442,7 @@ export function useReplaceSearch(org: string) {
           body,
         }),
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["org", org] }),
+    onSettled: () => refreshOrg(queryClient, org, [keys.searches(org)]),
   });
 }
 
@@ -425,7 +456,7 @@ export function usePatchSearch(org: string) {
           body: { active: active ?? null, name: name ?? null },
         }),
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["org", org] }),
+    onSettled: () => refreshOrg(queryClient, org, [keys.searches(org)]),
   });
 }
 
@@ -438,7 +469,7 @@ export function useDeleteSearch(org: string) {
           params: { path: { org_id: org, search_id: id } },
         }),
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["org", org] }),
+    onSettled: () => refreshOrg(queryClient, org, [keys.searches(org)]),
   });
 }
 
@@ -507,7 +538,8 @@ export const useAddMember = (org: string) =>
           body: { login, role },
         }),
       ),
-    () => [keys.members(org)],
+    (queryClient) => queryClient.invalidateQueries({ queryKey: keys.members(org) }),
+    { quiet: true }, // the form says what went wrong
   );
 
 export function useChangeRole(org: string) {

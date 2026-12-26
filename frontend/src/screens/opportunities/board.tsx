@@ -26,7 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "@/components/ui/states";
 import { cn } from "@/lib/cn";
-import { STATUS_LABEL } from "@/lib/format";
+import { STATUS_LABEL, shortTitle } from "@/lib/format";
 import { SCREEN } from "@/lib/labels";
 import { EmptyBoard } from "@/components/illustrations";
 
@@ -63,7 +63,7 @@ export function OpportunityBoard() {
   const org = useOrg();
   const canWrite = useCan("write");
   const list = useOpportunities(org.id);
-  const setStatus = useSetStatus(org.id);
+  const setStatus = useSetStatus(org.id, { quiet: true });
   // Moves the server has not confirmed yet. If it refuses, the override is dropped and the card slides back.
   const [moves, setMoves] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState<Opportunity | null>(null);
@@ -106,6 +106,7 @@ export function OpportunityBoard() {
     <>
       <PageHeader
         title={SCREEN.pipeline}
+        art="empty-rack"
         description={
           canWrite
             ? "The tenders you are tracking. Drag a card, or use its move button, when something changes."
@@ -123,7 +124,7 @@ export function OpportunityBoard() {
       />
       {list.isPending ? (
         <SkeletonRows rows={4} />
-      ) : list.isError ? (
+      ) : list.isLoadingError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
       ) : items.length === 0 ? (
         <div className="panel">
@@ -144,7 +145,7 @@ export function OpportunityBoard() {
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
           <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
-            <div data-wren-target="pipeline-board" data-perch-x="120" className="grid min-w-[72rem] grid-cols-6 items-start gap-3">
+            <div data-wren-target="pipeline-board" data-perch-x="120" className="grid items-start gap-3" style={{ gridTemplateColumns: STATUSES.map((status) => (items.some((o) => o.status === status) ? "minmax(15rem, 1.7fr)" : "minmax(8.5rem, 1fr)")).join(" ") }}>
               {STATUSES.map((status) => {
                 const cards = items.filter((o) => o.status === status);
                 const allowed = dragging ? dragging.status === status || dragging.allowed_transitions.includes(status) : true;
@@ -154,7 +155,7 @@ export function OpportunityBoard() {
                       <Card key={opportunity.id} opportunity={opportunity} canWrite={canWrite} onMove={move} />
                     ))}
                     {cards.length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-hairline-strong px-3 py-6 text-center text-xs text-muted">{COLUMN_EMPTY[status]}</p>
+                      <p className="rounded-lg border border-dashed border-hairline-strong px-2.5 py-4 text-center text-xs text-muted">{COLUMN_EMPTY[status]}</p>
                     ) : null}
                   </Column>
                 );
@@ -194,7 +195,7 @@ function Column({
       ref={setNodeRef}
       aria-label={`${STATUS_LABEL[status]}: ${count}`}
       className={cn(
-        "flex min-h-48 flex-col rounded-xl border border-hairline bg-surface/40 p-2 transition-[opacity,border-color,background-color] duration-200",
+        "flex min-h-40 flex-col rounded-xl border border-hairline bg-surface/40 p-2 transition-[opacity,border-color,background-color] duration-200",
         dimmed && "opacity-35",
         isOver && !disabled && "border-accent/60 bg-accent-soft",
       )}
@@ -219,22 +220,24 @@ function Card({
   canWrite: boolean;
   onMove: (opportunity: Opportunity, status: string) => Promise<void>;
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: opportunity.id,
     disabled: !canWrite || opportunity.allowed_transitions.length === 0,
   });
   return (
     <motion.div layout layoutId={opportunity.id} transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }} className={cn(isDragging && "opacity-30")}>
+      {/* The whole card is what moves; the grip only starts it. The floating copy takes its size from here. */}
+      <div ref={setNodeRef}>
       <CardBody
         opportunity={opportunity}
         handle={
           canWrite && opportunity.allowed_transitions.length > 0 ? (
             <div className="flex items-center">
               <button
-                ref={setNodeRef}
+                ref={setActivatorNodeRef}
                 {...listeners}
                 {...attributes}
-                aria-label={`Drag ${opportunity.notice_title}`}
+                aria-label={`Drag ${shortTitle(opportunity.notice_title)}`}
                 className="grid size-7 cursor-grab touch-none place-items-center rounded-md text-faint hover:bg-surface-3 hover:text-text active:cursor-grabbing"
               >
                 <GripVertical className="size-4" />
@@ -242,7 +245,7 @@ function Card({
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
                   <button
-                    aria-label={`Move ${opportunity.notice_title}`}
+                    aria-label={`Move ${shortTitle(opportunity.notice_title)}`}
                     className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted hover:bg-surface-3 hover:text-text"
                   >
                     <ArrowRightLeft className="size-3.5" /> Move
@@ -262,6 +265,7 @@ function Card({
           ) : null
         }
       />
+      </div>
     </motion.div>
   );
 }
@@ -276,7 +280,7 @@ function CardBody({ opportunity, handle, lifted }: { opportunity: Opportunity; h
         params={{ orgId: org.id, oppId: opportunity.id }}
         className="line-clamp-3 text-sm leading-snug font-medium hover:text-accent"
       >
-        {opportunity.notice_title || "Untitled notice"}
+        {shortTitle(opportunity.notice_title)}
       </Link>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {opportunity.next_deadline ? <DeadlineChip at={opportunity.next_deadline.due_at} /> : null}

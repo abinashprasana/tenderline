@@ -5,34 +5,37 @@ import { toast } from "sonner";
 
 import { useMatches, useProposals, useQualify, useSearches, type Match } from "@/api/hooks";
 import { useCan, useOrg } from "@/app/org";
+import { useCpvLabel } from "@/components/cpv-picker";
 import { Ago, DeadlineChip } from "@/components/deadline-chip";
 import { Watching } from "@/components/illustrations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "@/components/ui/states";
-import { humanise } from "@/lib/format";
+import { humanise, shortTitle } from "@/lib/format";
 import { plural, SCREEN } from "@/lib/labels";
 
 const RULE_LABEL: Record<string, string> = {
-  cpv: "Category",
-  keywords: "Keyword",
-  buyer: "Buyer",
-  country: "Country",
-  value: "Value €",
-  value_unknown: "Value not stated",
+  cpv: "category",
+  keywords: "the words",
+  buyer: "the buyer",
+  country: "country",
+  value: "value €",
+  value_unknown: "value not stated",
 };
 
 /** Why a notice matched: the saved-search rules it met, as the matcher recorded them (src/tenderline/matching.py). */
-function reasonChips(reasons: Match["reasons"]): string[] {
-  if (!reasons || typeof reasons !== "object") return [];
-  return Object.entries(reasons as Record<string, unknown>).flatMap(([rule, value]) => {
-    const label = RULE_LABEL[rule] ?? humanise(rule);
-    if (Array.isArray(value)) return value.map((v) => `${label}: ${String(v)}`);
+function reasonsInWords(reasons: Match["reasons"], category: string | null): string {
+  if (!reasons || typeof reasons !== "object") return "your watchlist";
+  const parts = Object.entries(reasons as Record<string, unknown>).flatMap(([rule, value]) => {
+    const label = RULE_LABEL[rule] ?? humanise(rule).toLowerCase();
+    if (value === null || value === false || value === undefined || (Array.isArray(value) && !value.length)) return [];
     if (value === true) return [label];
-    if (value === null || value === false || value === undefined) return [];
-    return [`${label}: ${rule === "value" ? String(value).split(".")[0] : String(value)}`];
+    if (rule === "cpv" && category) return [category];
+    if (rule === "value") return [`${label}${String(value).split(".")[0]}`];
+    return [`${label} ${(Array.isArray(value) ? value : [value]).slice(0, 3).map(String).join(", ")}`];
   });
+  return parts.join(", ") || "your watchlist";
 }
 
 export function Matches() {
@@ -49,6 +52,7 @@ export function Matches() {
     <>
       <PageHeader
         title={SCREEN.matched}
+        art="bundle"
         description="Notices that met one of your watchlists. The assistant assesses each one and suggests what to do."
         intro={{
           id: "matched",
@@ -72,7 +76,7 @@ export function Matches() {
       />
       {matches.isPending ? (
         <SkeletonRows />
-      ) : matches.isError ? (
+      ) : matches.isLoadingError ? (
         <ErrorState error={matches.error} onRetry={() => void matches.refetch()} />
       ) : matches.data.items.length === 0 ? (
         <div className="panel">
@@ -91,30 +95,10 @@ export function Matches() {
           </EmptyState>
         </div>
       ) : (
-        <div className="flex flex-col gap-6">
-          {groupByWatchlist(matches.data.items).map(([searchId, items]) => {
-            const waitingHere = items.filter((m) => awaiting.has(m.id)).length;
-            const assessing = items.filter((m) => !m.qualified_at).length;
-            return (
-              <section key={searchId} aria-labelledby={`wl-${searchId}`}>
-                <header className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
-                  <h2 id={`wl-${searchId}`} className="font-medium">
-                    {names.get(searchId) ?? "A deleted watchlist"}
-                  </h2>
-                  <p className="text-sm text-muted">
-                    {plural(items.length, "notice")}
-                    {waitingHere ? ` · ${waitingHere} waiting for you` : ""}
-                    {assessing ? ` · ${assessing} not assessed yet` : ""}
-                  </p>
-                </header>
-                <ul className="flex flex-col gap-2">
-                  {items.map((match) => (
-                    <MatchRow key={match.id} match={match} waiting={awaiting.has(match.id)} />
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+        <div className="flex flex-col gap-8">
+          {groupByWatchlist(matches.data.items).map(([searchId, items]) => (
+            <MatchGroup key={searchId} id={searchId} name={names.get(searchId) ?? "A deleted watchlist"} items={items} awaiting={awaiting} startOpen={search.search === searchId} />
+          ))}
           {matches.data.next_cursor ? (
             <p className="text-center text-xs text-muted">Showing the 200 most recent matches. Pick one watchlist above to see its own.</p>
           ) : null}
@@ -131,41 +115,70 @@ function groupByWatchlist(items: Match[]): [string, Match[]][] {
   return [...groups.entries()];
 }
 
+/** How many matches a watchlist shows before "Show all". */
+const FIRST = 8;
+
+/** One watchlist's matches: those waiting for a decision first, then the rest in the order they arrived. */
+function MatchGroup({ id, name, items, awaiting, startOpen }: { id: string; name: string; items: Match[]; awaiting: Set<string | null>; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const ready = items.filter((m) => awaiting.has(m.id));
+  const rest = items.filter((m) => !awaiting.has(m.id));
+  const sorted = [...ready, ...rest];
+  const unread = items.filter((m) => !m.qualified_at).length;
+  const facts = [plural(items.length, "notice"), ready.length ? `${ready.length} waiting for you` : "", unread ? `${unread} not assessed yet` : ""].filter(Boolean);
+  return (
+    <section aria-labelledby={`wl-${id}`}>
+      <header className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h2 id={`wl-${id}`} className="text-lg font-semibold tracking-[-0.01em]">
+          {name}
+        </h2>
+        <p className="text-sm text-muted">{facts.join(", ")}</p>
+      </header>
+      <ul className="panel divide-y divide-hairline overflow-hidden">
+        {(open ? sorted : sorted.slice(0, FIRST)).map((match) => (
+          <MatchRow key={match.id} match={match} waiting={awaiting.has(match.id)} />
+        ))}
+      </ul>
+      {sorted.length > FIRST ? (
+        <Button variant="ghost" size="sm" className="mt-2" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show fewer" : `Show all ${sorted.length}`}
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
 function MatchRow({ match, waiting }: { match: Match; waiting: boolean }) {
   const org = useOrg();
   const canWrite = useCan("write");
   const qualify = useQualify(org.id);
   const [queued, setQueued] = useState(false);
   const qualified = Boolean(match.qualified_at);
+  const codes = (match.reasons as { cpv?: unknown } | null)?.cpv;
+  const category = useCpvLabel(String((Array.isArray(codes) ? codes[0] : codes) ?? ""));
   return (
-    <li className="panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+    <li className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-surface-2/60 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <Link
           to="/o/$orgId/notices"
           params={{ orgId: org.id }}
           search={{ notice: match.notice_id }}
-          className="line-clamp-2 text-sm font-medium hover:text-accent"
+          className="line-clamp-2 leading-snug font-medium hover:text-accent"
         >
-          {match.notice_title}
+          {shortTitle(match.notice_title)}
         </Link>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <DeadlineChip at={match.notice_deadline_at} />
-          {reasonChips(match.reasons)
-            .slice(0, 4)
-            .map((reason) => (
-              <Badge key={reason} tone="info">
-                {reason}
-              </Badge>
-            ))}
-        </div>
+        <p className="mt-0.5 text-[0.8125rem] text-muted">Matched on {reasonsInWords(match.reasons, category)}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <DeadlineChip at={match.notice_deadline_at} />
         {waiting ? (
-          <Button asChild size="sm" variant="primary">
+          <Button asChild size="sm">
             <Link to="/o/$orgId/approvals" params={{ orgId: org.id }} search={{ notice: match.notice_id }}>
               Decide
             </Link>
           </Button>
+        ) : queued && qualified ? (
+          <Badge>Asked again</Badge>
         ) : queued ? (
           <Badge tone="agent" icon={<span className="size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" />}>
             The assistant is assessing
@@ -192,7 +205,11 @@ function MatchRow({ match, waiting }: { match: Match; waiting: boolean }) {
                 {
                   onSuccess: () => {
                     setQueued(true);
-                    toast("Sent to the assistant. Its suggestions will appear in To decide.");
+                    toast(
+                      qualified
+                        ? "Asked again. The result only changes if your profile or the notice has changed since."
+                        : "Sent to the assistant. Its suggestions will appear in To decide.",
+                    );
                   },
                 },
               )

@@ -8,7 +8,7 @@ import { useDeferredValue, useState } from "react";
 
 import { api, unwrap } from "@/api/client";
 import { useProposals } from "@/api/hooks";
-import { countdown } from "@/lib/format";
+import { countdown, shortTitle } from "@/lib/format";
 import { recentNotices } from "@/lib/first-run";
 import { setTheme, useTheme } from "@/lib/theme";
 
@@ -103,7 +103,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                             }
                           >
                             <FileText className="size-4 shrink-0" aria-hidden />
-                            <span className="flex-1 truncate text-text">{notice.title}</span>
+                            <span className="flex-1 truncate text-text">{shortTitle(notice.title)}</span>
                             <span className="tabular font-mono text-xs text-faint">{countdown(notice.deadline_at)}</span>
                           </Command.Item>
                         ))}
@@ -146,7 +146,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                             }
                           >
                             <Inbox className="size-4 shrink-0" aria-hidden />
-                            <span className="flex-1 truncate text-text">{entry.title || "Untitled notice"}</span>
+                            <span className="flex-1 truncate text-text">{shortTitle(entry.title)}</span>
                             <span className="text-xs text-faint">
                               {entry.count} {entry.count === 1 ? "action" : "actions"}
                             </span>

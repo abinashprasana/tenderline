@@ -100,6 +100,33 @@ export function greeting(now: number | Date = Date.now()): string {
   return "Welcome back";
 }
 
+/**
+ * TED puts the country and the category in front of every title: "Ireland – School meals – Hot meals for
+ * Scoil Iosa". In a list that makes different tenders look the same, so lists show what follows. The notice
+ * itself always shows the full official title.
+ */
+export function splitTitle(title: string | null | undefined): { title: string; category: string | null } {
+  const official = title?.trim();
+  if (!official) return { title: "Untitled notice", category: null };
+  const [country, category, ...rest] = official.split(" – ");
+  if (!category || !rest.length || country!.length > 40) return { title: official, category: null };
+  return { title: rest.join(" – "), category };
+}
+
+export const shortTitle = (title: string | null | undefined): string => splitTitle(title).title;
+
+/**
+ * What to call someone: the first word of their name when we have it. An email address used as a login is
+ * cut at the @ and loses its digits, because nobody wants to be greeted by their address.
+ */
+export function firstName(name: string | null | undefined, login: string): string {
+  const given = name?.trim().split(/\s+/)[0];
+  const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+  if (given && !given.includes("@")) return capital(given);
+  const word = login.includes("@") ? (login.split("@")[0]!.split(/[._+-]/)[0]!.replace(/\d+$/, "") || login.split("@")[0]!) : login;
+  return capital(word);
+}
+
 /** Full date and time with the timezone name, for tooltips: "Thu 10 Dec 2026, 12:00 GMT". */
 export function fullDateTime(value: string | null | undefined): string {
   if (!value) return "No date";
@@ -112,6 +139,12 @@ export function fullDateTime(value: string | null | undefined): string {
     minute: "2-digit",
     timeZoneName: "short",
   }).format(new Date(value));
+}
+
+/** The local calendar day of an instant as yyyy-mm-dd, the form a date input takes. Not `toISOString`, whose day is the one in UTC. */
+export function dayKey(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** "Today", "Yesterday", or the date: used as day headings. */

@@ -47,7 +47,7 @@ test("Wren opens with w, finds tasks, reacts to a decision, greets once and keep
   // Reactions and the greeting belong to "Lively Wren", which is off by default.
   await page.addInitScript(() => localStorage.setItem("tenderline.tip.guide.lively", "1"));
   const account = await signUp(page, "Wren verification company", "wren");
-  // The flat owl in the launcher, or the 3D owl once it has loaded: both carry data-wren and data-mood.
+  // Standing in the launcher or flying: both carry data-wren and data-mood.
   const wren = page.locator("[data-wren]").first();
 
   // "w" opens the guide from anywhere; the task finder takes you to the right screen.
@@ -84,20 +84,26 @@ test("Wren opens with w, finds tasks, reacts to a decision, greets once and keep
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await expect(wren).toHaveAttribute("data-calm", "true");
-  const pose = () => wren.locator("[data-part=whole]").evaluate((el) => getComputedStyle(el).transform);
+  // The same picture, in the same place, with no animation running on it.
+  const pose = () =>
+    wren.evaluate((el) => {
+      const shown = [...el.querySelectorAll("img")].filter((img) => getComputedStyle(img).visibility === "visible").map((img) => img.src);
+      return JSON.stringify([shown, getComputedStyle(el).translate, el.getAnimations({ subtree: true }).length]);
+    });
   const before = await pose();
   await page.waitForTimeout(800);
   expect(await pose()).toBe(before);
+  expect(before).toContain("wren-up");
 });
 
-test("3D Wren stands on the edge of what it shows, never over the text, and falls back to the flat owl", async ({ page, request }) => {
+test("Wren stands on the edge of what it shows, never over the text, and stays put on phones and with reduced motion", async ({ page, request }) => {
   test.setTimeout(180_000);
   const account = await signUp(page, "Wren 3D company", "w3d");
   await waitForProposals(request, account, 3);
   await page.setViewportSize({ width: 1280, height: 800 });
-  const wren = page.locator('[data-wren="3d"]');
+  const wren = page.locator('[data-wren="flying"]');
   await expect(wren).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
-  await expect(page.locator('[data-wren="2d"]')).toHaveCount(0);
+  await expect(page.locator('.guide-launcher [data-wren="still"]')).toHaveCount(0);
 
   // The feet are 10% up from the bottom of Wren's box (FEET_FROM_BOTTOM).
   const feet = async () => {
@@ -138,7 +144,7 @@ test("3D Wren stands on the edge of what it shows, never over the text, and fall
   const onButton = await feet();
   expect(onButton.x).toBeGreaterThan(button.x);
   expect(onButton.x).toBeLessThan(button.x + button.width);
-  await expectAccessible(page, "3D Wren on a control");
+  await expectAccessible(page, "Wren on a control");
 
   // By default Wren does nothing on its own: no reaction to a decision, no greeting on Today.
   await page.getByRole("button", { name: "Approve", exact: true }).first().click();
@@ -166,13 +172,13 @@ test("3D Wren stands on the edge of what it shows, never over the text, and fall
   const after = [await wren.screenshot(), await wren.screenshot()];
   expect(after.some((shot) => shots.some((before) => before.equals(shot)))).toBe(true);
 
-  // Phones and reduced motion get the flat owl.
+  // On phones and under reduced motion it stays in the launcher.
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(wren).toHaveCount(0);
-  await expect(page.locator('[data-wren="2d"]').first()).toBeVisible();
+  await expect(page.locator('.guide-launcher [data-wren="still"]').first()).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
-  await expect(page.locator('[data-wren="2d"]').first()).toBeVisible();
+  await expect(page.locator('.guide-launcher [data-wren="still"]').first()).toBeVisible();
   await expect(wren).toHaveCount(0);
 });
