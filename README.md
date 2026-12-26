@@ -61,7 +61,7 @@ https://github.com/user-attachments/assets/0473f129-014e-4796-88e7-a0f3cd357f82
 
 </div>
 
-The landing page comes first: sort the pile, stamp a letter. A new company then sets itself up and gets its first assessed tenders in about a minute. Last, a company that has used Tenderline for a while goes through a normal week: Today, deciding suggestions, the pipeline, deadlines, searching notices, Wren the guide, the audit log and settings.
+A new company sets itself up and gets its first assessed tenders in about a minute. Then a company that has used Tenderline for a while goes through a normal week: Today, deciding suggestions, the pipeline, deadlines, searching notices, Wren the guide, the audit log and settings.
 
 ---
 
