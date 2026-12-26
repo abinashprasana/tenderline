@@ -131,8 +131,13 @@ def _search_view(s: SavedSearch) -> SearchView:
     )
 
 
-def match_notice_for_org(org_id: uuid.UUID, n: NoticeView) -> list[uuid.UUID]:
-    """Create (or refresh) matches for one organisation. Returns ids of matches needing (re)qualification."""
+def match_notice_for_org(org_id: uuid.UUID, n: NoticeView, only_search: uuid.UUID | None = None) -> list[uuid.UUID]:
+    """Create (or refresh) matches for one organisation. Returns ids of matches needing (re)qualification.
+
+    That includes a match which already exists but was never assessed: it was stored just before an
+    interruption, and nobody else will ask for it. With `only_search`, that applies to this search alone, so a
+    backfill does not pick up what other searches left unassessed on purpose.
+    """
     if not is_open_call(n):
         return []
     needs_work: list[uuid.UUID] = []
@@ -181,6 +186,8 @@ def match_notice_for_org(org_id: uuid.UUID, n: NoticeView) -> list[uuid.UUID]:
                     before={"notice_version": existing.notice_version},
                     after={"notice_version": n.version},
                 )
+                needs_work.append(existing.id)
+            elif existing.qualified_at is None and only_search in (None, s.id):
                 needs_work.append(existing.id)
     return needs_work
 
@@ -244,5 +251,5 @@ def backfill_org(org_id: uuid.UUID, search_id: uuid.UUID | None = None, limit: i
     for nid in ids:
         nview = load_notice_view(nid)
         if nview is not None:
-            out.extend(match_notice_for_org(org_id, nview))
+            out.extend(match_notice_for_org(org_id, nview, only_search=search_id))
     return out

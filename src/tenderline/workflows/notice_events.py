@@ -18,6 +18,7 @@ from tenderline.observability import tracer
 from tenderline.opportunities import CLOSED, change_status
 from tenderline.workflows.qualification import qualify_workflow
 from tenderline.workflows.queues import QUEUE_QUALIFY, wake_opportunity_workflow
+from tenderline.workflows.steps import db_step
 
 FLAGGED_CHANGES = {"deadline_at", "estimated_value"}
 
@@ -43,7 +44,7 @@ def process_notice_workflow(event: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
-@DBOS.step()
+@db_step()
 def match_against_saved_searches(notice_id: str) -> list[list[str]]:
     with tracer().start_as_current_span("queue.match_notice", attributes={"tenderline.notice_id": notice_id}):
         return [[str(org_id), str(match_id)] for org_id, match_id in match_notice(uuid.UUID(notice_id))]
@@ -55,7 +56,7 @@ def _organisations_tracking(notice_id: uuid.UUID) -> list[uuid.UUID]:
 
 
 # ---------------------------------------------------------------- corrigendum
-@DBOS.step()
+@db_step()
 def apply_corrigendum(event: dict[str, Any]) -> dict[str, Any]:
     """A notice changed: cancel proposals made for the old version, flag changed deadlines and values on the
     opportunity, and move its deadline and reminders. Re-qualification follows from matching."""
@@ -88,12 +89,15 @@ def _apply_corrigendum_for(
     summary: dict[str, Any],
 ) -> str | None:
     with tenant_session(org_id) as db:
+        # Locked, so a decision being made right now is waited for and then respected, not overwritten.
         outdated = db.scalars(
-            select(AgentProposal).where(
+            select(AgentProposal)
+            .where(
                 AgentProposal.notice_id == notice_id,
                 AgentProposal.status == "pending",
                 AgentProposal.notice_version < version,
             )
+            .with_for_update()
         ).all()
         for proposal in outdated:
             proposal.status = "cancelled"
@@ -110,7 +114,9 @@ def _apply_corrigendum_for(
             )
         summary["cancelled"] += len(outdated)
 
-        opportunity = db.scalars(select(Opportunity).where(Opportunity.notice_id == notice_id)).first()
+        opportunity = db.scalars(
+            select(Opportunity).where(Opportunity.notice_id == notice_id).with_for_update()
+        ).first()
         if opportunity is None or not flagged_fields:
             return None
         opportunity.flags = {
@@ -162,7 +168,7 @@ def _move_deadline_and_reminders(db: Any, opportunity_id: uuid.UUID, new_deadlin
 
 
 # ---------------------------------------------------------------- award
-@DBOS.step()
+@db_step()
 def close_awarded_opportunities(event: dict[str, Any]) -> dict[str, Any]:
     """An award notice appeared: close every opportunity on the awarded calls and record the outcome."""
     with tracer().start_as_current_span("workflow.award", attributes={"tenderline.notice_id": event["notice_id"]}):
@@ -189,7 +195,9 @@ def _close_opportunity_for(
     """Cancel pending proposals and close the opportunity. Returns its workflow id, or None if nothing closed."""
     with tenant_session(org_id) as db:
         pending = db.scalars(
-            select(AgentProposal).where(AgentProposal.notice_id == notice_id, AgentProposal.status == "pending")
+            select(AgentProposal)
+            .where(AgentProposal.notice_id == notice_id, AgentProposal.status == "pending")
+            .with_for_update()
         ).all()
         for proposal in pending:
             proposal.status = "cancelled"
@@ -203,7 +211,9 @@ def _close_opportunity_for(
                 entity_id=proposal.id,
                 after={"reason": "contract awarded"},
             )
-        opportunity = db.scalars(select(Opportunity).where(Opportunity.notice_id == notice_id)).first()
+        opportunity = db.scalars(
+            select(Opportunity).where(Opportunity.notice_id == notice_id).with_for_update()
+        ).first()
         if opportunity is None or opportunity.status in CLOSED:
             return None
         outcome: dict[str, Any] = {"award": award, "source": "award notice"}

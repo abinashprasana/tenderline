@@ -13,7 +13,7 @@ from tenderline.api.deps import CanRead, CanWrite, IdempotencyKeyHeader, TenantC
 from tenderline.audit import write_audit
 from tenderline.errors import ApiError, not_found
 from tenderline.models import AgentProposal, Deadline, Notice, Opportunity
-from tenderline.opportunities import TRANSITIONS, change_status, ensure_opportunity, snapshot
+from tenderline.opportunities import CLOSED, TRANSITIONS, change_status, ensure_opportunity, snapshot
 from tenderline.pagination import paginate
 from tenderline.workflows import runtime
 
@@ -30,6 +30,11 @@ class DeadlineOut(BaseModel):
     source: str
     proposal_id: uuid.UUID | None
     fired_at: datetime | None
+
+
+class UpcomingDeadlineOut(DeadlineOut):
+    opportunity_title: str
+    opportunity_status: str
 
 
 class OpportunityOut(BaseModel):
@@ -171,8 +176,8 @@ def list_opportunities(
     return OpportunityPage(items=items, next_cursor=nxt)
 
 
-def _get_opportunity(ctx: TenantContext, opp_id: uuid.UUID) -> Opportunity:
-    o = ctx.db.get(Opportunity, opp_id)
+def _get_opportunity(ctx: TenantContext, opp_id: uuid.UUID, *, lock: bool = False) -> Opportunity:
+    o = ctx.db.get(Opportunity, opp_id, with_for_update=lock or None)
     if o is None:
         raise not_found("Opportunity")
     return o
@@ -211,7 +216,7 @@ def create_opportunity(
 def set_status(
     org_id: uuid.UUID, opp_id: uuid.UUID, payload: StatusIn, ctx: CanWrite, bg: BackgroundTasks
 ) -> OpportunityOut:
-    opp = _get_opportunity(ctx, opp_id)
+    opp = _get_opportunity(ctx, opp_id, lock=True)
     old_wid = opp.workflow_id
     change_status(
         ctx.db, org_id, opp, payload.status, actor_type="human", actor_id=str(ctx.user_id), reason=payload.reason
@@ -267,7 +272,7 @@ def add_deadline(
         bg.add_task(runtime.notify_opportunity, opp.workflow_id, "deadlines_changed")
         return 201, DeadlineOut.model_validate(d)
 
-    return run_idempotent(ctx.db, org_id, key, payload, run)
+    return run_idempotent(ctx.db, org_id, key, {"opportunity": opp_id, "body": payload}, run)
 
 
 @router.post(
@@ -326,7 +331,7 @@ def add_reminders(
         bg.add_task(runtime.notify_opportunity, opp.workflow_id, "deadlines_changed")
         return 201, created
 
-    return run_idempotent(ctx.db, org_id, key, payload, run)
+    return run_idempotent(ctx.db, org_id, key, {"opportunity": opp_id, "body": payload}, run)
 
 
 @router.delete("/deadlines/{deadline_id}", status_code=204)
@@ -352,13 +357,36 @@ def delete_deadline(org_id: uuid.UUID, deadline_id: uuid.UUID, ctx: CanWrite, bg
 
 
 @router.get(
-    "/deadlines", response_model=list[DeadlineOut], summary="Upcoming deadlines and reminders across opportunities"
+    "/deadlines",
+    response_model=list[UpcomingDeadlineOut],
+    summary="Upcoming deadlines and reminders across opportunities",
+    description="Soonest first, at most 500, for tenders that are still open. Each one names its tender. "
+    "`include_fired` adds the past ones and those of closed tenders.",
 )
-def upcoming(org_id: uuid.UUID, ctx: CanRead, within_days: int = 30, include_fired: bool = False) -> list[Deadline]:
-    stmt = select(Deadline).where(Deadline.due_at <= datetime.now(UTC) + timedelta(days=max(1, min(within_days, 365))))
+def upcoming(
+    org_id: uuid.UUID, ctx: CanRead, within_days: int = 30, include_fired: bool = False
+) -> list[UpcomingDeadlineOut]:
+    stmt = (
+        select(Deadline, Opportunity.status, Notice.title)
+        .join(Opportunity, Opportunity.id == Deadline.opportunity_id)
+        .join(Notice, Notice.id == Opportunity.notice_id)
+        .where(Deadline.due_at <= datetime.now(UTC) + timedelta(days=max(1, min(within_days, 365))))
+    )
     if not include_fired:
-        stmt = stmt.where(Deadline.fired_at.is_(None))
-    return list(ctx.db.scalars(stmt.order_by(Deadline.due_at).limit(500)))
+        # A closed tender is no longer watched, so its deadlines are never marked as fired and would pile up at
+        # the front of the list. The day's grace keeps one that is just passing.
+        stmt = stmt.where(
+            Deadline.fired_at.is_(None),
+            Deadline.due_at >= datetime.now(UTC) - timedelta(days=1),
+            Opportunity.status.not_in(CLOSED),
+        )
+    rows = ctx.db.execute(stmt.order_by(Deadline.due_at, Deadline.id).limit(500))
+    return [
+        UpcomingDeadlineOut(
+            **DeadlineOut.model_validate(deadline).model_dump(), opportunity_title=title, opportunity_status=status
+        )
+        for deadline, status, title in rows
+    ]
 
 
 _ = snapshot  # exported for tests

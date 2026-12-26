@@ -72,6 +72,7 @@ def start_runtime() -> bool:
                         "schedule": settings.ingest_cron,
                         "context": "ted",
                         "queue_name": QUEUE_INGEST,
+                        "automatic_backfill": True,  # a collection missed while the app was down runs at start
                     },
                     {
                         "schedule_name": "approval-reconciler",
@@ -84,6 +85,18 @@ def start_runtime() -> bool:
                         "workflow_fn": maintenance.restart_orphaned_opportunity_workflows,
                         "schedule": "*/10 * * * *",
                         "context": "opportunities",
+                    },
+                    {
+                        "schedule_name": "stranded-work",
+                        "workflow_fn": maintenance.adopt_stranded_work,
+                        "schedule": "*/5 * * * *",
+                        "context": "deploys",
+                    },
+                    {
+                        "schedule_name": "missed-assessments",
+                        "workflow_fn": maintenance.retry_missed_assessments,
+                        "schedule": "15 * * * *",
+                        "context": "assessments",
                     },
                     {
                         "schedule_name": "daily-cleanup",
@@ -142,7 +155,9 @@ def enqueue_qualify(org_id: uuid.UUID, match_id: uuid.UUID, idempotency_key: str
 
     workflow_id = f"qualify-{org_id}-{match_id}-{idempotency_key}"[:200]
     with SetWorkflowID(workflow_id):
-        DBOS.enqueue_workflow(QUEUE_QUALIFY, qualify_workflow, str(org_id), str(match_id), current_traceparent())
+        DBOS.enqueue_workflow(
+            QUEUE_QUALIFY, qualify_workflow, str(org_id), str(match_id), current_traceparent(), False, True
+        )
     return workflow_id
 
 

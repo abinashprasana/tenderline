@@ -149,3 +149,11 @@ def test_refuses_configurations_that_could_breach_fair_use():
         TedClient(max_requests_per_minute=700)
     with pytest.raises(ValueError):
         TedClient(page_size=251)
+
+
+def test_a_very_long_pause_ends_the_run_instead_of_sleeping_through_it():
+    rec = Recorder(httpx.Response(429, headers={"Retry-After": "86400"}))
+    c, sleeps = client(rec)
+    with pytest.raises(TedError, match="86400s pause"):
+        c.search_page("q")
+    assert len(rec.requests) == 1 and max(sleeps, default=0) < 600

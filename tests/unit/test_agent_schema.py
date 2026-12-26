@@ -222,3 +222,18 @@ def test_provider_http_and_shape_errors_become_provider_error(make):
         make(transport(lambda r: httpx.Response(500))).complete("s", "u")
     with pytest.raises(ProviderError):
         make(transport(lambda r: httpx.Response(200, json={"unexpected": True}))).complete("s", "u")
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [{"choices": [{"message": {"content": None}}]}, {"choices": None}, {"choices": [{"message": None}]}, [], None],
+)
+def test_a_reply_without_text_moves_on_to_the_next_provider(reply):
+    """A refusal or a filtered answer is a normal 200 whose content is null."""
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=reply))
+    with pytest.raises(ProviderError):
+        OpenAICompatProvider("groq", "https://x.test", "k", "m", 5, transport).complete("s", "u")
+    with pytest.raises(ProviderError):
+        GeminiProvider("k", "m", 5, transport).complete("s", "u")
+    with pytest.raises(ProviderError):
+        OllamaProvider("https://x.test", "m", 5, transport).complete("s", "u")

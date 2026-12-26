@@ -28,5 +28,7 @@ The executor pool is unbounded (`max_executor_threads` defaults to no limit), so
 ## Deploys and application versions
 DBOS resumes only the workflows started by the same `application_version`. Without care, every deploy would strand the previous release's opportunity workflows and reminders would stop without any error. Two things prevent that: `APP_VERSION` identifies the release, and the `opportunity-workflow-reconciler` schedule (every 10 minutes) starts a fresh workflow for any open opportunity that has no live workflow on the running version. Firing a reminder is exactly-once at the row level, so an old and a new workflow overlapping is harmless.
 
+Queued work has the same limit: DBOS hands a queued workflow only to the version that queued it, and an interrupted ingestion keeps the single ingestion slot. The `stranded-work` schedule (every 5 minutes) queues such work again for the running version and cancels the old entry. Database steps are retried for about 15 seconds, because DBOS does not retry steps by default and a workflow whose step fails is final. The events of a stored ingestion page are saved with its cursor, in the same transaction, so a crash between storing and queueing loses nothing.
+
 ## Retention
 Finished workflow records are deleted after `WORKFLOW_RETENTION_DAYS` (default 30) by the `daily-cleanup` schedule, together with idempotency keys older than `IDEMPOTENCY_KEY_RETENTION_DAYS`. One load test had left 43,000 workflow rows. The audit log and notice versions are never deleted.

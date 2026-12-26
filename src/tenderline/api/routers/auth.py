@@ -10,7 +10,7 @@ import jwt
 from fastapi import APIRouter, Cookie, Depends, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import String, cast, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tenderline.api.deps import ROLES, UserId, bearer_credentials
@@ -78,7 +78,11 @@ def _check_state(state: str, cookie_nonce: str | None) -> None:
     except jwt.PyJWTError as exc:
         raise ApiError(400, "invalid_state", "OAuth state is invalid or expired") from exc
     nonce = str(claims.get("nonce", ""))
-    if claims.get("purpose") != "github-oauth" or not cookie_nonce or not secrets.compare_digest(nonce, cookie_nonce):
+    if (
+        claims.get("purpose") != "github-oauth"
+        or not cookie_nonce
+        or not secrets.compare_digest(nonce.encode(), cookie_nonce.encode())
+    ):
         raise ApiError(400, "invalid_state", "OAuth state does not belong to this browser session")
 
 
@@ -144,16 +148,24 @@ def github_callback(
     # GitHub answers errors (rate limit, revoked token) with a JSON body that has no id or login.
     if not isinstance(profile, dict) or not isinstance(profile.get("id"), int) or not profile.get("login"):
         raise ApiError(502, "github_profile_unavailable", "GitHub did not return a user profile")
+    details = {
+        "login": profile["login"],
+        "email": profile.get("email"),
+        "name": (profile.get("name") or "")[:200] or None,
+    }
     with public_session() as db:
+        # GitHub frees a name when its owner changes it, and anyone can take it. An account that still carries this
+        # name here has lost it: mark it, so that adding a member by name can only find the person who has it now.
+        # It gets its new name when its owner next signs in. "#" cannot occur in a GitHub name.
+        db.execute(
+            update(User)
+            .where(func.lower(User.login) == profile["login"].lower(), User.github_id != profile["id"])
+            .values(login=User.login + "#" + cast(User.github_id, String))
+        )
         upsert = (
             pg_insert(User)
-            .values(
-                github_id=profile["id"], login=profile["login"], email=profile.get("email"), name=profile.get("name")
-            )
-            .on_conflict_do_update(
-                index_elements=["github_id"],
-                set_={"login": profile["login"], "email": profile.get("email"), "name": profile.get("name")},
-            )
+            .values(github_id=profile["id"], **details)
+            .on_conflict_do_update(index_elements=["github_id"], set_=details)
             .returning(User.id)
         )
         user_id = db.execute(upsert).scalar_one()

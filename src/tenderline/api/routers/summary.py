@@ -74,8 +74,12 @@ def organisation_summary(org_id: uuid.UUID, ctx: CanRead) -> SummaryOut:
             db.scalar(
                 select(func.count())
                 .select_from(Deadline)
+                .join(Opportunity, Opportunity.id == Deadline.opportunity_id)
                 .where(
-                    Deadline.fired_at.is_(None), Deadline.due_at >= now, Deadline.due_at <= now + timedelta(days=days)
+                    Opportunity.status.not_in(CLOSED),
+                    Deadline.fired_at.is_(None),
+                    Deadline.due_at >= now,
+                    Deadline.due_at <= now + timedelta(days=days),
                 )
             )
             or 0

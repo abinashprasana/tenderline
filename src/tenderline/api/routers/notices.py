@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Select, exists, select
+from sqlalchemy import Select, exists, or_, select
 from sqlalchemy.orm import Session
 
 from tenderline.api.deps import RateLimitedUserId
@@ -72,7 +72,7 @@ class NoticeFilters(BaseModel):
 
 
 def notice_filters(
-    q: str | None = None,
+    q: Annotated[str | None, Query(description="Words; each must appear in the title or summary")] = None,
     cpv: Annotated[str | None, Query(description="CPV code or prefix, e.g. 72 or 72200000")] = None,
     buyer: str | None = None,
     country: str | None = None,
@@ -102,12 +102,16 @@ def notice_filters(
 
 
 def apply_filters(stmt: Select[Any], f: NoticeFilters) -> Select[Any]:
-    if f.q:
-        stmt = stmt.where(Notice.title.ilike(f"%{f.q}%"))
+    for word in (f.q or "").split():
+        stmt = stmt.where(
+            or_(Notice.title.icontains(word, autoescape=True), Notice.summary.icontains(word, autoescape=True))
+        )
     if f.cpv:
-        stmt = stmt.where(exists().where(NoticeCpv.notice_id == Notice.id, NoticeCpv.cpv_code.like(f"{f.cpv}%")))
+        stmt = stmt.where(
+            exists().where(NoticeCpv.notice_id == Notice.id, NoticeCpv.cpv_code.startswith(f.cpv, autoescape=True))
+        )
     if f.buyer:
-        stmt = stmt.where(Notice.buyer_id.in_(select(Buyer.id).where(Buyer.name.ilike(f"%{f.buyer}%"))))
+        stmt = stmt.where(Notice.buyer_id.in_(select(Buyer.id).where(Buyer.name.icontains(f.buyer, autoescape=True))))
     if f.country:
         stmt = stmt.where(Notice.country == f.country.upper())
     if f.source:

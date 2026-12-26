@@ -130,3 +130,25 @@ def test_off_by_default() -> None:
     assert get_settings().serve_web_dir == ""
     paths = {getattr(route, "path", "") for route in create_app().routes}
     assert "/{path:path}" not in paths
+
+
+@pytest.mark.parametrize("path", ["/", "/o/123/approvals", "/models/wren.gltf", "/assets/app-abc123.js"])
+def test_an_unchanged_file_is_not_sent_again(web: TestClient, path: str) -> None:
+    first = web.get(path)
+    again = web.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+    assert again.content == b""
+    assert again.headers["cache-control"] == first.headers["cache-control"]
+    assert again.headers["etag"] == first.headers["etag"]
+    assert again.headers["x-content-type-options"] == "nosniff"
+    # The page's policy still applies to a cached copy: a 304 updates the stored headers.
+    assert again.headers.get("content-security-policy") == first.headers.get("content-security-policy")
+    assert web.get(path, headers={"If-Modified-Since": first.headers["last-modified"]}).status_code == 304
+
+
+def test_a_changed_file_is_sent_again(web: TestClient, tmp_path: Path) -> None:
+    etag = web.get("/").headers["etag"]
+    (tmp_path / "index.html").write_text("<!doctype html><title>Tenderline</title><p>a newer build")
+    fresh = web.get("/", headers={"If-None-Match": etag})
+    assert fresh.status_code == 200
+    assert "a newer build" in fresh.text

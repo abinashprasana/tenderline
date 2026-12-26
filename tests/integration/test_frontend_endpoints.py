@@ -297,3 +297,72 @@ def test_reviewer_cannot_read_another_tenant_via_org_list(client, make_org):
     reviewer = add_member(org["org_id"], "reviewer")
     names = [o["name"] for o in client.get("/v1/organisations", headers=headers(reviewer)).json()]
     assert names == ["Acme Ltd"]
+
+
+# ------------------------------------------------------------------ deadlines name their tender
+def test_deadlines_carry_the_title_and_status_of_their_tender(client, make_org):
+    org = make_org()
+    org_id, user = org["org_id"], org["user_id"]
+    opp = track(org_id, store(raw_notice(title="Managed cloud for libraries")).notice_id)
+    url = f"/v1/organisations/{org_id}/deadlines?within_days=60"
+
+    rows = client.get(url, headers=headers(user)).json()
+    assert rows and {r["opportunity_id"] for r in rows} == {opp["id"]}
+    assert {(r["opportunity_title"], r["opportunity_status"]) for r in rows} == {("Managed cloud for libraries", "new")}
+
+    with tenant_session(org_id) as db:
+        db.execute(text("UPDATE opportunities SET status = 'bid' WHERE id = :i"), {"i": opp["id"]})
+    assert {r["opportunity_status"] for r in client.get(url, headers=headers(user)).json()} == {"bid"}
+
+    other = make_org()
+    assert client.get(url.replace(str(org_id), str(other["org_id"])), headers=headers(other["user_id"])).json() == []
+
+
+# ------------------------------------------------------------------ watchlists
+def test_watchlists_report_their_own_match_count(client, make_org):
+    org = make_org()
+    org_id, user = org["org_id"], org["user_id"]
+    broad, unused = add_search(org_id), add_search(org_id, cpv_codes=["03000000"])
+    for n in range(3):
+        assert match_notice(store(raw_notice(title=f"Cloud {n}")).notice_id)
+    stranger = make_org()
+    add_search(stranger["org_id"])
+
+    url = f"/v1/organisations/{org_id}/saved-searches"
+    listed = client.get(url, headers=headers(user)).json()["items"]
+    assert {s["id"]: s["match_count"] for s in listed} == {str(broad): 3, str(unused): 0}
+    theirs = client.get(url.replace(str(org_id), str(stranger["org_id"])), headers=headers(stranger["user_id"])).json()
+    assert [s["match_count"] for s in theirs["items"]] == [0]
+
+
+def test_deleting_a_watchlist_removes_it_but_keeps_its_matches(client, make_org):
+    org = make_org()
+    org_id, user = org["org_id"], org["user_id"]
+    used, unused = add_search(org_id), add_search(org_id, cpv_codes=["03000000"])
+    assert match_notice(store(raw_notice()).notice_id)
+    base = f"/v1/organisations/{org_id}"
+
+    for sid in (used, unused):
+        assert client.delete(f"{base}/saved-searches/{sid}", headers=headers(user)).status_code == 204
+        assert client.get(f"{base}/saved-searches/{sid}", headers=headers(user)).status_code == 404
+        # A deleted watchlist cannot be switched back on, or deleted twice.
+        revive = client.patch(f"{base}/saved-searches/{sid}", json={"active": True}, headers=headers(user))
+        assert revive.status_code == 404
+        assert client.delete(f"{base}/saved-searches/{sid}", headers=headers(user)).status_code == 404
+    assert client.get(f"{base}/saved-searches", headers=headers(user)).json()["items"] == []
+
+    matches = client.get(f"{base}/matches", headers=headers(user)).json()["items"]
+    assert [m["saved_search_id"] for m in matches] == [str(used)]
+    assert match_notice(store(raw_notice(title="Later cloud notice")).notice_id) == []
+
+
+# ------------------------------------------------------------------ organisation settings
+def test_timezone_must_be_a_real_one(client, make_org):
+    org = make_org()
+    url = f"/v1/organisations/{org['org_id']}"
+    for bad in ("Europe/Dubln", "", "../etc/passwd"):
+        r = client.patch(url, json={"timezone": bad}, headers=headers(org["user_id"]))
+        assert r.status_code == 422, bad
+        assert r.json()["error"]["code"] == "validation_error"
+    r = client.patch(url, json={"timezone": "Europe/Brussels"}, headers=headers(org["user_id"]))
+    assert r.status_code == 200 and r.json()["timezone"] == "Europe/Brussels"

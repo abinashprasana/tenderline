@@ -27,7 +27,7 @@ LICENCE: dict[str, Any] = {
         "source": "https://ted.europa.eu",
         "terms": "https://ted.europa.eu/en/legal-notice",
         "attribution": "Contains procurement notice data from TED (https://ted.europa.eu), (c) European Union. "
-        "Reuse is subject to the TED legal notice linked in `terms`.",
+        "Reuse is subject to the TED legal notice.",
     },
     "etenders": {
         "name": "Contract Notices Published on eTenders",

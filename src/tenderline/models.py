@@ -92,7 +92,10 @@ class CpvCode(Base):
 
 class Notice(Base):
     __tablename__ = "notices"
-    __table_args__ = (UniqueConstraint("source", "source_id"),)
+    __table_args__ = (
+        UniqueConstraint("source", "source_id"),
+        Index("ix_notices_created_at_id", "created_at", "id"),  # the default list, newest first
+    )
     id: Mapped[uuid.UUID] = _uuid_pk()
     source: Mapped[str] = mapped_column(String(20))  # ted | etenders
     source_id: Mapped[str] = mapped_column(String(100))
@@ -182,6 +185,8 @@ class SavedSearch(Base):
     max_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = _ts()
+    # Set when a saved search with matches is deleted: the matches keep their history, the search is gone.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Match(Base):
@@ -277,6 +282,8 @@ class Approval(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_log"
+    # One organisation's newest entries first. The log is never trimmed, so this must not scan.
+    __table_args__ = (Index("ix_audit_log_org_occurred_at_id", "organisation_id", "occurred_at", "id"),)
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     organisation_id: Mapped[uuid.UUID] = _org_fk()
     occurred_at: Mapped[datetime] = _ts()

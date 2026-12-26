@@ -79,6 +79,7 @@ services:
       PGUSER: tenderline
       PGPASSWORD: ${POSTGRES_PASSWORD}
       BACKUP_DIR: /backups
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD} # restore.sh needs it on a new server
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
       OCI_S3_ENDPOINT: ${OCI_S3_ENDPOINT:-}
@@ -88,6 +89,7 @@ services:
       AWS_DEFAULT_REGION: ${OCI_REGION:-eu-dublin-1}
     volumes:
       - ./scripts/backup.sh:/usr/local/bin/backup.sh:ro
+      - ./scripts/restore.sh:/usr/local/bin/restore.sh:ro
       - backups:/backups
     entrypoint: ["/bin/bash", "-c"]
     command:

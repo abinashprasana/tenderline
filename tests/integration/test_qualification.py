@@ -273,7 +273,7 @@ def test_two_saved_searches_matching_one_notice_produce_one_set_of_proposals(see
 
     a, notice_id, first_match, _ = seeded
     add_search(a["org_id"], cpv_codes=[], keywords=["cloud"])  # a second search that matches the same notice
-    ((_, second_match),) = match_notice(notice_id)
+    (second_match,) = {match_id for _, match_id in match_notice(notice_id)} - {first_match}
     provider = Scripted("groq", [valid()])
     assert qualify_match(a["org_id"], first_match, [provider])["status"] == "qualified"
     assert qualify_match(a["org_id"], second_match, [provider])["status"] == "already_qualified"
@@ -317,3 +317,30 @@ def test_llm_is_only_called_for_matched_notices(seeded, make_org):
     probe = Scripted("groq", [])
     assert calls(b["org_id"]) == [] and probe.n == 0
     assert qualify_match(a["org_id"], uuid.uuid4(), [probe])["status"] == "missing_match" and probe.n == 0
+
+
+def test_asking_again_after_a_profile_change_replaces_only_undecided_suggestions(seeded):
+    a, _notice_id, match_id = seeded[:3]
+    first = [
+        {"type": "create_opportunity", "payload": {}},
+        {"type": "mark_no_bid", "payload": {"reason": "too small"}},
+    ]
+    provider = Scripted("groq", [valid(40, first), valid(90, first)])
+    qualify_match(a["org_id"], match_id, [provider])
+    with owner_session() as s:
+        s.execute(
+            text("UPDATE agent_proposals SET status='rejected', decided_at=now() WHERE action_type='mark_no_bid'")
+        )
+    # Nothing about the question has changed, so there is nothing new to say.
+    assert qualify_match(a["org_id"], match_id, [provider], refresh=True)["status"] == "already_qualified"
+    set_profile(a["org_id"], capabilities=["cloud hosting", "cyber security"])
+    # Automatic work still leaves it alone; a person asking gets a fresh answer.
+    assert qualify_match(a["org_id"], match_id, [provider])["status"] == "already_qualified"
+    assert qualify_match(a["org_id"], match_id, [provider], refresh=True)["fit_score"] == 90
+    with owner_session() as s:
+        rows = s.execute(text("SELECT action_type, status, fit_score FROM agent_proposals ORDER BY 1, 3")).all()
+    assert [tuple(r) for r in rows] == [
+        ("create_opportunity", "cancelled", 40),
+        ("create_opportunity", "pending", 90),
+        ("mark_no_bid", "rejected", 40),
+    ]

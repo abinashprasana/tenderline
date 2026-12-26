@@ -84,9 +84,9 @@ Check first that nothing else free in the workspace needs the hours: a service k
 1. Create a job with the URL `https://<your-service>.onrender.com/healthz`.
 2. Schedule: every 10 minutes. Request method GET. Expected status 200.
 
-This also keeps the 06:00 UTC ingestion alive. If the service sleeps through it, DBOS does **not** run it on wake-up
-(it re-arms schedules at most 30 seconds back and automatic backfill is off). Nothing is lost: the next run starts from
-the last success minus 7 days, and `tenderline ingest` runs it on demand.
+This also keeps the 06:00 UTC ingestion on time. If the service sleeps through it, the missed run starts when the service
+next wakes; if several were missed, the first covers the rest. It reads from the last success minus 7 days, so nothing is
+lost, and `tenderline ingest` runs it on demand.
 
 ## Your steps
 

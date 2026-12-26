@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -307,10 +307,31 @@ def ingest_batch(
                 notices_new=IngestionRun.notices_new + new,
                 notices_updated=IngestionRun.notices_updated + updated,
                 notices_skipped=IngestionRun.notices_skipped + skipped,
-                cursor={"token": next_token, "page": page_no, "query": query},
+                # The events travel with the cursor: if the process dies before they are queued, whoever
+                # continues the run finds them here. The notices alone would look "already stored" by then.
+                cursor={
+                    "token": next_token,
+                    "page": page_no,
+                    "query": query,
+                    "count": len(raw_notices),
+                    "events": events,
+                },
             )
         )
     return events
+
+
+def stored_page(run_id: uuid.UUID, page_no: int) -> dict[str, Any] | None:
+    """The cursor of a page this run has already committed, or None if the page still has to be fetched."""
+    with public_session() as db:
+        cursor: dict[str, Any] | None = db.scalar(select(IngestionRun.cursor).where(IngestionRun.id == run_id))
+    return cursor if cursor and cursor.get("page") == page_no and "events" in cursor else None
+
+
+def rewind_run(run_id: uuid.UUID) -> None:
+    """Forget the cursor, because the run starts its window again from the first page."""
+    with public_session() as db:
+        db.execute(update(IngestionRun).where(IngestionRun.id == run_id).values(cursor=None))
 
 
 def finish_run(run_id: uuid.UUID, status: str, error: str | None = None) -> None:
@@ -331,6 +352,20 @@ def last_cursor(source: str) -> dict[str, Any] | None:
             .order_by(IngestionRun.started_at.desc())
         ).first()
         return None if run is None else {"run_id": str(run.id), "cursor": run.cursor, "window_from": run.window_from}
+
+
+def collected_since(source: str, moment: datetime) -> bool:
+    """Has a run that started at or after `moment` finished successfully?"""
+    with public_session() as db:
+        return bool(
+            db.scalar(
+                select(
+                    exists().where(
+                        IngestionRun.source == source, IngestionRun.status == "ok", IngestionRun.started_at >= moment
+                    )
+                )
+            )
+        )
 
 
 def last_success_date(source: str) -> date | None:

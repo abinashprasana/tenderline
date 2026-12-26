@@ -220,11 +220,13 @@ def _record_decision(
             try:
                 final_payload = validate_payload(p.action_type, edited)
             except ValidationError as exc:
-                return 422, body(
+                # Raised, not returned: nothing was decided, so the key stays free for the corrected version.
+                raise ApiError(
+                    422,
                     "invalid_payload",
                     "Edited payload does not match the action's schema",
                     jsonable_encoder(exc.errors(include_url=False, include_context=False)),
-                )
+                ) from exc
         before = {"status": p.status, "payload": p.payload}
         p.status = "rejected" if decision == "rejected" else "approved"
         p.decided_at = datetime.now(UTC)
@@ -322,6 +324,3 @@ def reject(
         "rejected",
         reason=payload.reason,
     )
-
-
-_ = ApiError  # re-exported for callers that catch it alongside this router

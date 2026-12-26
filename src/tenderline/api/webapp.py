@@ -14,6 +14,7 @@ The compose stacks keep using Caddy; this exists for hosts that run a single con
 from __future__ import annotations
 
 import mimetypes
+import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 
 # Kept identical to frontend/caddy/tenderline.caddy (a unit test compares the two).
 CONTENT_SECURITY_POLICY = (
@@ -51,6 +53,16 @@ def _inside(root: Path, rel: str) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
+def _file(path: Path, request: Request, headers: dict[str, str]) -> Response:
+    """The file, or an empty 304 when the browser already holds this version of it."""
+    response = FileResponse(path, headers=headers, stat_result=os.stat(path))
+    if StaticFiles().is_not_modified(response.headers, request.headers):
+        unchanged = NotModifiedResponse(response.headers)
+        unchanged.headers.update(headers)
+        return unchanged
+    return response
+
+
 def mount_web(app: FastAPI, directory: str) -> None:
     root = Path(directory).resolve()
     index = root / "index.html"
@@ -69,11 +81,12 @@ def mount_web(app: FastAPI, directory: str) -> None:
             asset = _inside(root, path)
             if asset is None:
                 raise HTTPException(status_code=404)
-            return FileResponse(asset, headers={"Cache-Control": IMMUTABLE})
+            return _file(asset, request, {"Cache-Control": IMMUTABLE})
         target = _inside(root, path) or index
-        return FileResponse(
+        return _file(
             target,
-            headers={
+            request,
+            {
                 "Cache-Control": "no-cache",
                 "Content-Security-Policy": CONTENT_SECURITY_POLICY,
                 "Permissions-Policy": PERMISSIONS_POLICY,

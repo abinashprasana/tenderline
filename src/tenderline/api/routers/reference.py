@@ -35,7 +35,7 @@ def search_cpv_codes(
         statement = statement.where(CpvCode.code.like(f"{term}%"))
     elif term:
         words = [word for word in term.split() if word]
-        statement = statement.where(*[CpvCode.description.ilike(f"%{word}%") for word in words])
+        statement = statement.where(*[CpvCode.description.icontains(word, autoescape=True) for word in words])
     if divisions_only:
         statement = statement.where(CpvCode.code.like("__000000"))
     with public_session() as db:
