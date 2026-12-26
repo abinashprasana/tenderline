@@ -1,12 +1,34 @@
 @import "tailwindcss";
 
+/* Arial, stretched to take up the same room as Schibsted Grotesk, so nothing jumps when the real font arrives. */
+@font-face {
+  font-family: "Schibsted Fallback";
+  src: local("Arial"), local("Liberation Sans");
+  font-weight: 100 500;
+  size-adjust: 104%;
+  ascent-override: 94%;
+  descent-override: 25%;
+}
+@font-face {
+  font-family: "Schibsted Fallback";
+  src: local("Arial Bold"), local("Arial"), local("Liberation Sans Bold");
+  font-weight: 600 900;
+  size-adjust: 100%;
+  ascent-override: 98%;
+  descent-override: 26%;
+}
+
 /*
  * Atlantic night. One accent ("sea glass") for primary actions, focus and selection only. Status colours are
  * separate from the accent and from the chart palette. The light theme is tuned on its own, not inverted.
  * All colours in OKLCH; text pairs meet 4.5:1 and UI edges 3:1 in both themes.
+ *
+ * Dark is the night shift, light is the morning after. `.night` keeps a section dark in either theme (the
+ * dawn picture), and `.paper` is a letter: ink on cream in either theme.
  */
 :root,
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.night {
   color-scheme: dark;
   --bg: oklch(0.17 0.03 230);
   --bg-deep: oklch(0.14 0.03 232);
@@ -46,7 +68,8 @@
   --glow-b: oklch(0.45 0.1 250 / 0.2);
 }
 
-:root[data-theme="light"] {
+:root[data-theme="light"],
+.paper {
   color-scheme: light;
   --bg: oklch(0.98 0.005 90);
   --bg-deep: oklch(0.955 0.008 90);
@@ -115,7 +138,7 @@
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
-  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Schibsted Grotesk Variable", "Schibsted Fallback", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
   --radius-panel: 10px;
   --radius-input: 8px;
@@ -128,6 +151,11 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
+  }
+  /* No single word left alone on the last line. */
+  p,
+  li {
+    text-wrap: pretty;
   }
   body {
     @apply bg-bg font-sans text-text antialiased;
@@ -269,6 +297,8 @@
 /* Tenderline Guide: above the compact navigation on phones, in a bottom corner of the content on desktop,
    below dialogs (z-50) and menus. Toasts are offset upwards so they never cover it. */
 .guide-dock { position: fixed; bottom: 5rem; z-index: 35; }
+/* Setup has no bottom bar to clear. */
+.guide-low { bottom: 1rem; }
 .guide-right { right: 0.75rem; }
 .guide-left { left: 0.75rem; }
 .guide-launcher {
@@ -299,7 +329,8 @@
   border-radius: 1rem; color: var(--text);
 }
 @media (max-width: 639px) {
-  .guide-launcher { padding: 0.375rem; }
+  .guide-launcher { padding: 0.375rem; transition: opacity 0.2s, translate 0.2s; }
+  .guide-tucked .guide-launcher:not(:focus-visible) { opacity: 0; translate: 0 1rem; pointer-events: none; }
 }
 @media (min-width: 1024px) {
   .guide-dock { bottom: 1.25rem; }
@@ -307,17 +338,236 @@
   .guide-left { left: calc(16.5rem + 1.25rem); }
 }
 
-/* 3D Wren: a small canvas placed with a transform from the top-left of the window. Above the page and
-   the guide launcher, below dialogs. Never clickable: at home it sits inside the launcher button, so clicks
+/* Wren: a stack of still pictures, one shown at a time. Passing moods add a small hop or shake. */
+.wren { position: relative; display: block; flex-shrink: 0; transform-origin: 50% 90%; }
+.wren img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wren-hello, .wren-happy { animation: wren-hop 0.6s steps(6) 2; }
+.wren-nod { animation: wren-nod 0.45s steps(5) 2; }
+.wren-worried { animation: wren-shake 0.4s steps(5); }
+@keyframes wren-hop { 40% { translate: 0 -6%; } }
+@keyframes wren-nod { 50% { scale: 1 0.96; } }
+@keyframes wren-shake { 25% { translate: -2% 0; } 75% { translate: 2% 0; } }
+
+/* On wider screens Wren is placed with a transform from the top-left of the window. Above the page and the
+   guide launcher, below dialogs. Never clickable: at home it stands inside the launcher button, so clicks
    go through to the real button underneath. */
-.wren-3d {
+.wren-flying {
   position: fixed; top: 0; left: 0; z-index: 46; pointer-events: none; transform-origin: 50% 90%;
   transition: opacity 0.35s; will-change: transform;
 }
-.wren-3d-shadow {
-  position: absolute; left: 50%; bottom: 7%; width: 44%; height: 9%; translate: -50% 50%; border-radius: 50%;
-  background: radial-gradient(closest-side, oklch(0 0 0 / 0.32), transparent); transition: opacity 0.2s; z-index: -1;
+.wren-shadow {
+  position: absolute; left: 50%; bottom: 9%; width: 40%; height: 7%; translate: -50% 50%; border-radius: 50%;
+  background: radial-gradient(closest-side, oklch(0 0 0 / 0.4), transparent); transition: opacity 0.2s;
 }
-.guide-launcher-3d { padding-left: 1rem; }
+.guide-launcher-flying { padding-left: 1rem; }
 .guide-launcher-perch { width: 2.25rem; height: 1px; }
-.guide-dock-3d .guide-greeting { bottom: calc(100% + 5.25rem); }
+.guide-dock-flying .guide-greeting { bottom: calc(100% + 5.25rem); }
+
+/* ------------------------------------------------------------------ the sorting office */
+.night {
+  color: var(--text);
+  background-color: var(--bg);
+}
+.paper {
+  --paper: oklch(0.945 0.024 88);
+  --surface: var(--paper);
+  --surface-2: oklch(0.91 0.028 86);
+  --surface-3: oklch(0.88 0.03 86);
+  --muted: oklch(0.42 0.025 230);
+  --faint: oklch(0.46 0.02 230);
+  --accent: oklch(0.43 0.09 185);
+  --accent-hover: oklch(0.38 0.09 185);
+  color: var(--text);
+  background: linear-gradient(160deg, oklch(1 0 0 / 0.35), transparent 40%), var(--paper);
+  box-shadow: 0 1px 0 oklch(1 0 0 / 0.6) inset, 0 18px 40px -18px oklch(0.08 0.02 60 / 0.75), 0 2px 5px oklch(0.08 0.02 60 / 0.25);
+}
+
+/* The assistant's note: warm paper by day, the same paper under a lamp by night. The one warm surface in the
+   app, so what the AI wrote is always recognisable without a badge on every line. */
+.note {
+  --surface: oklch(0.285 0.012 95);
+  --surface-2: oklch(0.325 0.014 95);
+  --hairline: oklch(0.93 0.04 85 / 0.12);
+  --hairline-strong: oklch(0.93 0.04 85 / 0.22);
+  --text: oklch(0.95 0.018 88);
+  --muted: oklch(0.8 0.025 85);
+  --faint: oklch(0.73 0.025 85);
+  --agent: oklch(0.84 0.07 85);
+  --agent-soft: oklch(0.84 0.07 85 / 0.12);
+  color: var(--text);
+  background: linear-gradient(165deg, oklch(0.93 0.05 88 / 0.07), transparent 50%), var(--surface);
+  border: 1px solid var(--hairline);
+}
+:root[data-theme="light"] .note {
+  --surface: oklch(0.962 0.02 88);
+  --surface-2: oklch(0.935 0.024 86);
+  --hairline: oklch(0.4 0.05 75 / 0.16);
+  --hairline-strong: oklch(0.4 0.05 75 / 0.28);
+  --agent: oklch(0.43 0.07 70);
+  --agent-soft: oklch(0.55 0.08 75 / 0.12);
+  --text: oklch(0.24 0.03 230);
+  --muted: oklch(0.42 0.025 230);
+  --faint: oklch(0.46 0.02 230);
+}
+
+/* A drop-down looks like one. */
+.select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237f9197' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+}
+
+/* A 16:9 picture that covers its box and keeps things placed on it in register. `--focus` is the part of
+   the picture (0 left, 1 right) that stays in view when the box is narrower than the picture. */
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+}
+.scene-stage {
+  --w: max(100cqw, 100cqh * var(--ratio));
+  position: absolute;
+  width: var(--w);
+  aspect-ratio: var(--ratio);
+  top: calc((100cqh - var(--w) / var(--ratio)) / 2);
+  left: max(100cqw - var(--w), min(0px, 50cqw - var(--focus, 0.64) * var(--w)));
+}
+.scene-stage > img:first-child {
+  width: 100%;
+  height: 100%;
+}
+.scene-prop {
+  position: absolute;
+}
+.lamp-glow {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  opacity: 0.55;
+  background: radial-gradient(22% 30% at 57% 50%, oklch(0.72 0.13 70 / 0.5), transparent);
+}
+/* Wren is two still pictures swapped once, like a stop-motion film: head down, then looking up at you. */
+.wren-down {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-lamp {
+    animation: lamp-breathe 1.8s ease-in-out infinite alternate;
+  }
+  .lamp-glow {
+    animation: lamp-warm 1.6s 0.2s both;
+  }
+  .wren-down {
+    animation: swap-out 2.2s step-end both;
+  }
+  .wren-up {
+    animation: swap-in 2.2s step-end both;
+  }
+  .post-in {
+    animation: post-in 1.7s ease-in-out both;
+    animation-delay: var(--delay);
+  }
+  .clock-hand {
+    transition: rotate 1.8s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  /* A little depth as the page scrolls, in browsers that can do it without JavaScript. */
+  @supports (animation-timeline: scroll()) {
+    .scene-drift {
+      animation: scene-drift linear both;
+      animation-timeline: scroll();
+      animation-range: 0 100vh;
+    }
+  }
+}
+@keyframes lamp-breathe {
+  from { filter: brightness(0.8); }
+  to { filter: brightness(1.08); }
+}
+@keyframes lamp-warm {
+  0% { opacity: 0; }
+  30% { opacity: 0.4; }
+  42% { opacity: 0.2; }
+  100% { opacity: 0.55; }
+}
+@keyframes swap-out {
+  0% { opacity: 1; }
+  80%, 100% { opacity: 0; }
+}
+@keyframes swap-in {
+  0% { opacity: 0; }
+  80%, 100% { opacity: 1; }
+}
+/* A letter let go above the picture: it rocks from side to side as paper does, and lands on the heap. */
+@keyframes post-in {
+  0% { translate: 3cqw -105cqh; rotate: -48deg; }
+  30% { translate: -2.2cqw -68cqh; rotate: 22deg; }
+  60% { translate: 1.8cqw -32cqh; rotate: -16deg; }
+  85% { translate: -0.5cqw -6cqh; rotate: 6deg; }
+  100% { translate: 0 0; rotate: 0deg; }
+}
+@keyframes scene-drift {
+  to { translate: 0 6%; }
+}
+
+/* Sort the pile: every letter is placed in the units of its box, so the same rules work at any size. */
+.sorter {
+  position: relative;
+  container-type: size;
+  aspect-ratio: 4 / 5;
+}
+.sorter-letter {
+  --w: 23cqw;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--w);
+  aspect-ratio: 360 / 251;
+  display: grid;
+  place-items: center;
+  padding: 0 1.2cqw;
+  text-align: center;
+  font-size: 2.6cqw;
+  line-height: 1.15;
+  font-weight: 600;
+  color: oklch(0.25 0.03 230);
+  background: url("/art/letter-front.webp") center / 100% 100%;
+  box-shadow: 0 3px 8px oklch(0.05 0.02 230 / 0.35);
+  transform: translate(calc(var(--mx) * 1cqw), calc(var(--my) * 1cqh)) scale(var(--ms)) rotate(var(--r));
+}
+/* Too small to read on a phone until a letter is picked out and grows. */
+.sorter-letter > span {
+  visibility: hidden;
+}
+.sorter-letter[data-kept] > span {
+  visibility: visible;
+}
+@media (min-width: 640px) {
+  .sorter {
+    aspect-ratio: 16 / 7;
+  }
+  .sorter-letter {
+    --w: 14cqw;
+    font-size: 1.2cqw;
+    transform: translate(calc(var(--x) * 1cqw), calc(var(--y) * 1cqh)) scale(var(--s)) rotate(var(--r));
+  }
+  .sorter-letter:not([data-away]) > span {
+    visibility: visible;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sorter-letter {
+    transition: transform 0.6s cubic-bezier(0.3, 0.9, 0.3, 1) var(--delay);
+  }
+}
+
+/* The ink mark a stamp leaves. */
+@media (prefers-reduced-motion: no-preference) {
+  .stamp-mark:not([data-pressed]) {
+    animation: stamp-land 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  }
+}
+@keyframes stamp-land {
+  from { opacity: 0; scale: 1.35; }
+  60% { opacity: 1; scale: 0.97; }
+  to { opacity: 1; scale: 1; }
+}

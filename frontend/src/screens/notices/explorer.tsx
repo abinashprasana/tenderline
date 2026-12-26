@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "@/components/ui/states";
 import { cn } from "@/lib/cn";
-import { date, fullDateTime, money, moneyShort, number } from "@/lib/format";
+import { date, dayKey, fullDateTime, money, moneyShort, number, shortTitle } from "@/lib/format";
 import { SCREEN } from "@/lib/labels";
 import type { NoticeSearch } from "@/router";
 
@@ -50,6 +50,7 @@ export function NoticeExplorer() {
   return (
     <>
       <PageHeader
+        art="empty-search"
         title={SCREEN.notices}
         description="Everything collected from TED and eTenders, whether or not it matches a watchlist. The link keeps your filters, so you can share a view."
         intro={{
@@ -119,7 +120,7 @@ export function NoticeExplorer() {
 
           {query.isPending ? (
             <SkeletonRows rows={8} className="p-4" />
-          ) : query.isError ? (
+          ) : query.isLoadingError ? (
             <ErrorState error={query.error} onRetry={() => void query.refetch()} />
           ) : rows.length === 0 ? (
             <EmptyState illustration={<NoResults />} title={active.length ? "No notices match these filters" : "No notices collected yet"} action={active.length ? <Button onClick={() => void navigate({ search: {} })}>Clear filters</Button> : <Button asChild><Link to="/o/$orgId/ingestion" params={{ orgId: org.id }}>Check data sources</Link></Button>}>
@@ -197,10 +198,10 @@ const RowButton = forwardRef<HTMLButtonElement, { notice: Notice; active: boolea
       )}
     >
       <span className="min-w-0">
-        <span className="block truncate text-sm font-medium">{notice.title}</span>
+        <span className="block truncate text-sm font-medium">{shortTitle(notice.title)}</span>
         <span className="block truncate text-xs text-muted">
           {notice.buyer_name ?? "Buyer not stated"}
-          {notice.current_version > 1 ? ` · changed (v${notice.current_version})` : ""}
+          {notice.current_version > 1 ? `, changed (v${notice.current_version})` : ""}
         </span>
       </span>
       <span className="tabular hidden text-right font-mono text-sm md:block">{moneyShort(notice.estimated_value, notice.currency)}</span>
@@ -282,7 +283,7 @@ function Filters({ value, onChange }: { value: Omit<NoticeSearch, "notice">; onC
           <Input
             {...props}
             type="date"
-            value={value.deadline_after?.slice(0, 10) ?? ""}
+            value={value.deadline_after ? dayKey(value.deadline_after) : ""}
             onChange={(e) => onChange({ deadline_after: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : undefined })}
           />
         )}

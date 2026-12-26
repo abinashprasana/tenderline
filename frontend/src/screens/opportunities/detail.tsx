@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/states";
-import { dateTime, humanise, money, STATUS_LABEL } from "@/lib/format";
+import { dateTime, humanise, money, STATUS_LABEL, shortTitle } from "@/lib/format";
 import { downloadCalendar } from "@/lib/ics";
 import { useNow } from "@/lib/use-now";
 
@@ -47,7 +47,7 @@ export function OpportunityDetail() {
   const now = useNow();
 
   if (opportunity.isPending) return <SkeletonRows rows={6} />;
-  if (opportunity.isError) return <ErrorState error={opportunity.error} onRetry={() => void opportunity.refetch()} />;
+  if (opportunity.isLoadingError) return <ErrorState error={opportunity.error} onRetry={() => void opportunity.refetch()} />;
   const o = opportunity.data;
   const flags = (o.flags ?? {}) as Flags;
   const n = notice.data;
@@ -65,10 +65,10 @@ export function OpportunityDetail() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-3xl">
             <Badge tone={STATUS_TONE[o.status] ?? "neutral"}>{STATUS_LABEL[o.status] ?? o.status}</Badge>
-            <h1 className="mt-2 text-xl leading-snug font-semibold tracking-[-0.01em]">{o.notice_title || "Untitled notice"}</h1>
+            <h1 className="mt-2 text-[clamp(1.25rem,2.2vw,1.6rem)] leading-snug font-semibold tracking-[-0.01em]">{shortTitle(o.notice_title)}</h1>
             <p className="mt-1 text-sm text-muted">
-              {n ? `${n.buyer_name ?? "Buyer not stated"} · ${money(n.estimated_value, n.currency)}` : " "}
-              {reviewer ? ` · Reviewer: ${reviewer.name ?? reviewer.login}` : ""}
+              {n ? `${n.buyer_name ?? "Buyer not stated"}, ${money(n.estimated_value, n.currency)}` : " "}
+              {reviewer ? `. Reviewer: ${reviewer.name ?? reviewer.login}` : ""}
             </p>
             <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-sm">
               <ArrowRight className="size-3.5 text-accent" aria-hidden />
@@ -77,7 +77,7 @@ export function OpportunityDetail() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="ghost" size="sm">
+            <Button asChild variant="ghost" size="sm" className="max-sm:-ml-3">
               <Link to="/o/$orgId/notices" params={{ orgId: org.id }} search={{ notice: o.notice_id }}>
                 Notice details
               </Link>
@@ -101,7 +101,8 @@ export function OpportunityDetail() {
         ) : null}
 
         <div className="mt-5 grid gap-6 border-t border-hairline pt-5 lg:grid-cols-[1fr_auto]">
-          <div>
+          {/* The drawing is too small to read on a phone; the badge above already says the status. */}
+          <div className="max-sm:hidden">
             <h2 className="mb-2 text-sm font-medium text-muted">Status</h2>
             <StatusMachine current={o.status} allowed={o.allowed_transitions} />
           </div>
@@ -135,7 +136,7 @@ export function OpportunityDetail() {
             Deadlines and reminders
           </h2>
           {canWrite ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {o.deadlines.length ? (
                 <Button
                   size="sm"
@@ -148,7 +149,7 @@ export function OpportunityDetail() {
                         .map((d) => ({
                           id: d.id,
                           at: d.due_at,
-                          title: `${d.kind === "submission" ? "Submission deadline" : humanise(d.kind)}: ${o.notice_title}`,
+                          title: `${d.kind === "submission" ? "Submission deadline" : humanise(d.kind)}: ${shortTitle(o.notice_title)}`,
                           description: d.note ?? undefined,
                           url: n?.source_url ?? undefined,
                         })),
@@ -186,7 +187,7 @@ export function OpportunityDetail() {
           </p>
           <ul className="mt-3 flex flex-col gap-3">
             {flags.clarification_drafts.map((draft) => (
-              <li key={draft.proposal_id} className="rounded-lg border-l-2 border-agent bg-agent-soft px-3 py-2.5">
+              <li key={draft.proposal_id} className="note rounded-lg px-4 py-3">
                 <p className="text-sm leading-relaxed">{draft.question}</p>
                 <Button
                   size="sm"
@@ -206,6 +207,8 @@ export function OpportunityDetail() {
         <h2 className="font-medium">History</h2>
         {audit.isPending ? (
           <SkeletonRows rows={3} className="mt-3" />
+        ) : audit.isLoadingError ? (
+          <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
         ) : (
           <AuditTimeline entries={audit.data?.pages.flatMap((p) => p.items) ?? []} members={members.data ?? []} />
         )}

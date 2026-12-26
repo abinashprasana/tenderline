@@ -8,6 +8,7 @@ import { describeError, fieldErrors } from "@/api/errors";
 import { useCreateOrg, useCreateSearch, useMatches, useSummary } from "@/api/hooks";
 import { CpvPicker } from "@/components/cpv-picker";
 import { Logo } from "@/components/logo";
+import { OfficeBackdrop } from "@/components/scene";
 import { TagInput } from "@/components/tag-input";
 import { TenderlineGuide } from "@/components/tenderline-guide";
 import { Term } from "@/components/term";
@@ -15,6 +16,7 @@ import { Button, Spinner } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/labels";
+import { useTitle } from "@/lib/title";
 import { useNow } from "@/lib/use-now";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -39,14 +41,16 @@ const splitList = (value: string) =>
     .filter(Boolean);
 
 export function Welcome() {
+  useTitle("Set up your company");
   const [step, setStep] = useState(0);
   const [orgId, setOrgId] = useState<string | null>(null);
 
   return (
-    <main className="app-backdrop grain grid min-h-dvh place-items-center px-4 py-10">
+    <main className="relative isolate grid min-h-dvh place-items-center px-4 pt-10 pb-24">
+      <OfficeBackdrop wren={false} />
       <TenderlineGuide />
       <div className="w-full max-w-xl">
-        <div className="mb-5 flex items-center justify-between">
+        <div className="glass glass-strong mb-4 flex items-center justify-between rounded-2xl px-4 py-2.5">
           <Link to="/" aria-label="Tenderline home">
             <Logo />
           </Link>
@@ -63,14 +67,15 @@ export function Welcome() {
                 >
                   {index < step ? <Check className="size-3.5" aria-hidden /> : index + 1}
                 </span>
-                <span className={cn("hidden text-xs sm:block", index === step ? "text-text" : "text-muted")}>{label}</span>
+                {/* Only the current step is spelled out; the others keep their name for screen readers. */}
+                <span className={cn("text-xs whitespace-nowrap", index === step ? "max-sm:sr-only" : "sr-only")}>{label}</span>
                 {index < STEPS.length - 1 ? <span className="h-px w-4 bg-hairline-strong" aria-hidden /> : null}
               </li>
             ))}
           </ol>
         </div>
 
-        <div className="glass overflow-hidden rounded-2xl">
+        <div className="glass glass-strong overflow-hidden rounded-2xl">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={step}

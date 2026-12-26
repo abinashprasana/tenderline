@@ -5,41 +5,20 @@ import { Popover } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { canFly } from "@/components/guide/flight";
+import { FlyingWren } from "@/components/guide/flying-wren";
 import { useWrenMood, useWrenReactions } from "@/components/guide/use-wren";
 import { Wren } from "@/components/guide/wren";
-import { wants3D } from "@/components/guide/wren3d/flight";
-import { Wren3D } from "@/components/guide/wren3d/wren-3d";
-import { isTyping } from "@/components/shortcuts";
+import { ignoresKey } from "@/components/shortcuts";
 import { Button } from "@/components/ui/button";
+import { SwitchRow } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { useDismissed } from "@/lib/first-run";
 import { findTasks, GUIDANCE, GUIDE_EVENT, sectionFor, type Guidance, type GuideTask } from "@/lib/guidance";
 
 const GREETED_KEY = "tenderline.wren.greeted";
 
-function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (value: boolean) => void }) {
-  const hintId = useId();
-  return (
-    <label className="flex items-center justify-between gap-3 text-sm">
-      <span>
-        {label}
-        <span id={hintId} className="block text-xs text-muted">
-          {hint}
-        </span>
-      </span>
-      <input
-        type="checkbox"
-        className="size-4 accent-[var(--accent)]"
-        aria-label={label}
-        aria-describedby={hintId}
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-    </label>
-  );
-}
-
-/** Settings > Your preferences. */
+/** Settings > Wren and help. */
 export function GuidePreferences() {
   const [hidden, hide] = useDismissed("guide.hidden");
   const [still, setStill] = useDismissed("guide.still");
@@ -47,17 +26,17 @@ export function GuidePreferences() {
   const [flat, setFlat] = useDismissed("guide.flat");
   return (
     <>
-      <Toggle
+      <SwitchRow
         label="Show Tenderline Guide"
         hint="Wren the owl in the corner, with help for the screen you are on."
         checked={!hidden}
         onChange={(show) => hide(!show)}
       />
-      <Toggle label="3D Wren" hint="A 3D owl that flies to what it is showing you. Off: the flat owl stays in its corner." checked={!flat} onChange={(on) => setFlat(!on)} />
-      <Toggle label="Reduce guide animation" hint="No flying or blinking at all, and the flat owl instead of the 3D one." checked={still} onChange={setStill} />
-      <Toggle
+      <SwitchRow label="Let Wren fly" hint="Wren flies to what it is showing you. Off: it stays in its corner." checked={!flat} onChange={(on) => setFlat(!on)} />
+      <SwitchRow label="Reduce guide animation" hint="No flying or blinking at all." checked={still} onChange={setStill} />
+      <SwitchRow
         label="Lively Wren"
-        hint="Wren greets you on Today, reacts to your decisions, looks around and dozes off. Off: it keeps still until you ask for help."
+        hint="Wren greets you on Today, reacts to your decisions and dozes off. Off: it keeps still until you ask for help."
         checked={lively}
         onChange={setLively}
       />
@@ -66,7 +45,7 @@ export function GuidePreferences() {
 }
 
 /** Text that types itself out while Wren talks. Screen readers get the whole text at once. */
-function Typed({ text, calm, onTalking }: { text: string; calm: boolean; onTalking: (talking: boolean) => void }) {
+function Typed({ text, calm, wait, onTalking }: { text: string; calm: boolean; /** Milliseconds before Wren starts, for example until it has landed. */ wait: number; onTalking: (talking: boolean) => void }) {
   const [shown, setShown] = useState(calm ? text.length : 0);
   const [typing, setTyping] = useState(text);
   if (typing !== text) {
@@ -87,13 +66,13 @@ function Typed({ text, calm, onTalking }: { text: string; calm: boolean; onTalki
           onTalking(false);
         }
       }, 22);
-    }, 900);
+    }, wait);
     return () => {
       window.clearTimeout(start);
       window.clearInterval(timer);
       onTalking(false);
     };
-  }, [text, calm, onTalking]);
+  }, [text, calm, wait, onTalking]);
   return (
     <p className="text-sm leading-relaxed">
       <span className="sr-only">{text}</span>
@@ -271,18 +250,30 @@ export function TenderlineGuide({
   const dragged = useRef(false);
   const [greetingShown, setGreetingShown] = useState(false);
 
-  // 3D Wren: on wider screens, unless motion is reduced, it is switched off, or WebGL is missing.
+  // Wren flies on wider screens, unless motion is reduced or flying is switched off.
   const [flat] = useDismissed("guide.flat");
   const width = useSyncExternalStore(subscribeResize, () => window.innerWidth, () => 1024);
-  const [failed3D, setFailed3D] = useState(false);
-  const [ready3D, setReady3D] = useState(false);
-  const want3D = wants3D({ calm, flat, width, failed: failed3D });
-  const live3D = want3D && ready3D;
+  const flies = canFly({ calm, grounded: flat, width });
   const [launcher, setLauncher] = useState<HTMLElement | null>(null);
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   // "Show me": the control Wren has flown to, and the one it is still looking for after navigating.
   const [pointing, setPointing] = useState<string | null>(null);
   const [seeking, setSeeking] = useState<string | null>(null);
+
+  // On a phone the button would sit on top of what someone is reading: it slips away while they scroll down
+  // and comes back when they scroll up or stop near the top.
+  const [tucked, setTucked] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 12) return;
+      setTucked(y > last && y > 80);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const section = sectionFor(pathname);
   const guidance = GUIDANCE[section];
@@ -317,7 +308,7 @@ export function TenderlineGuide({
   useEffect(() => {
     if (hidden) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "w" || isTyping(event)) return;
+      if (event.key !== "w" || ignoresKey(event)) return;
       event.preventDefault();
       setOpen((was) => {
         if (!was) play("hello");
@@ -387,7 +378,7 @@ export function TenderlineGuide({
   const goToTask = (task: GuideTask) => {
     setOpen(false);
     setPointing(null);
-    setSeeking(live3D && task.target ? task.target : null);
+    setSeeking(flies && task.target ? task.target : null);
   };
   const stopPointing = useCallback(() => setPointing(null), []);
 
@@ -396,7 +387,7 @@ export function TenderlineGuide({
     <motion.div
       layout={!calm}
       transition={{ type: "spring", stiffness: 420, damping: 38 }}
-      className={cn("guide-dock", left ? "guide-left" : "guide-right", live3D && "guide-dock-3d")}
+      className={cn("guide-dock", left ? "guide-left" : "guide-right", flies && "guide-dock-flying", !orgId && "guide-low", tucked && !open && "guide-tucked")}
     >
       <AnimatePresence>
         {greetingShown && greeting && !open ? (
@@ -408,7 +399,7 @@ export function TenderlineGuide({
           <motion.button
             ref={setLauncher}
             type="button"
-            className={cn("guide-launcher glass glass-strong", live3D && "guide-launcher-3d")}
+            className={cn("guide-launcher glass glass-strong", flies && "guide-launcher-flying")}
             aria-label="Wren: open Tenderline Guide"
             aria-keyshortcuts="w"
             drag="x"
@@ -432,7 +423,7 @@ export function TenderlineGuide({
               }
             }}
           >
-            {live3D ? <span className="guide-launcher-perch" aria-hidden /> : <Wren mood={mood} calm={calm} size={38} quiet={!lively} track={lively || open} />}
+            {flies ? <span className="guide-launcher-perch" aria-hidden /> : <Wren mood={open ? "idle" : mood} calm={calm} size={44} />}
             <span className="max-sm:sr-only">Wren</span>
           </motion.button>
         </Popover.Trigger>
@@ -442,7 +433,7 @@ export function TenderlineGuide({
             align={left ? "start" : "end"}
             sideOffset={12}
             ref={setPanel}
-            collisionPadding={{ top: want3D ? 128 : 16, right: 16, bottom: 16, left: 16 }}
+            collisionPadding={{ top: flies ? 128 : 16, right: 16, bottom: 16, left: 16 }}
             className="guide-panel glass glass-strong"
             aria-label="Tenderline Guide"
             data-perch-x="54"
@@ -453,7 +444,7 @@ export function TenderlineGuide({
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className="flex items-start gap-3">
-                {live3D ? null : <Wren mood={mood} calm={calm} size={56} quiet={!lively} />}
+                {flies ? null : <Wren mood={mood} calm={calm} size={68} className="-mt-2 -ml-2" />}
                 <div className="min-w-0 flex-1 pt-1">
                   <p className="text-xs font-medium text-accent">Hi, I&apos;m Wren</p>
                   <h2 className="text-lg leading-snug font-semibold">{guidance.title}</h2>
@@ -466,7 +457,7 @@ export function TenderlineGuide({
               </div>
 
               <div className="guide-bubble mt-3">
-                <Typed key={section} text={guidance.body} calm={calm} onTalking={onTalking} />
+                <Typed key={section} text={guidance.body} calm={calm} wait={flies ? 900 : 200} onTalking={onTalking} />
               </div>
 
               <Tips guidance={guidance} />
@@ -530,18 +521,9 @@ export function TenderlineGuide({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      {want3D
+      {flies
         ? createPortal(
-            <Wren3D
-              mood={mood}
-              lively={lively}
-              attentive={lively || open || pointing !== null || seeking !== null}
-              home={launcher}
-              perch={pointing ?? (open ? panel : null)}
-              onReady={() => setReady3D(true)}
-              onFail={() => setFailed3D(true)}
-              onPerchLost={stopPointing}
-            />,
+            <FlyingWren mood={mood} home={launcher} perch={pointing ?? (open ? panel : null)} onPerchLost={stopPointing} />,
             document.body,
           )
         : null}

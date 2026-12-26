@@ -36,6 +36,22 @@ export function setReducedTransparency(on: boolean): void {
   listeners.forEach((listener) => listener());
 }
 
+const SHORTCUTS = "tenderline.shortcuts";
+
+/** Single-key shortcuts (j, k, a, w and so on). On unless someone turned them off; Ctrl K always works. */
+export function shortcutsOn(): boolean {
+  try {
+    return localStorage.getItem(SHORTCUTS) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setShortcutsOn(on: boolean): void {
+  persist(SHORTCUTS, on ? null : "off");
+  listeners.forEach((listener) => listener());
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -47,4 +63,8 @@ export function useTheme(): Theme {
 
 export function useReducedTransparency(): boolean {
   return useSyncExternalStore(subscribe, () => root().dataset.transparency === "reduced");
+}
+
+export function useShortcutsOn(): boolean {
+  return useSyncExternalStore(subscribe, shortcutsOn);
 }

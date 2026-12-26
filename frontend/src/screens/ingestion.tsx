@@ -1,9 +1,9 @@
-import { Activity } from "lucide-react";
 import { motion } from "motion/react";
 
 import { useMetadata, useRuns, type Run } from "@/api/hooks";
 import { Ago } from "@/components/deadline-chip";
 import { Badge, STATUS_TONE } from "@/components/ui/badge";
+import { PostSack } from "@/components/illustrations";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "@/components/ui/states";
 import { date, dateTime, number } from "@/lib/format";
 import { plural, RUN_STATUS, SCREEN } from "@/lib/labels";
@@ -24,7 +24,7 @@ function Sparkline({ runs }: { runs: Run[] }) {
         <motion.span
           key={run.id}
           title={`${dateTime(run.started_at)}: ${run.notices_new} new`}
-          className={run.status === "ok" ? "flex-1 rounded-t-[2px] bg-chart-1" : "flex-1 rounded-t-[2px] bg-lost/70"}
+          className={run.status === "ok" ? "max-w-6 flex-1 rounded-t-[2px] bg-chart-1" : "max-w-6 flex-1 rounded-t-[2px] bg-lost/70"}
           initial={{ height: 0 }}
           animate={{ height: `${Math.max((run.notices_new / max) * 100, 3)}%` }}
           transition={{ duration: 0.4, delay: index * 0.01, ease: [0.22, 1, 0.36, 1] }}
@@ -51,6 +51,7 @@ export function Ingestion() {
     <>
       <PageHeader
         title={SCREEN.sources}
+        art="empty-sack"
         description="Where notices come from, and when they were last collected."
         intro={{
           id: "sources",
@@ -68,12 +69,12 @@ export function Ingestion() {
       ) : null}
       {runs.isPending ? (
         <SkeletonRows />
-      ) : runs.isError ? (
+      ) : runs.isLoadingError ? (
         <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />
       ) : runs.data.length === 0 ? (
         <div className="panel">
-          <EmptyState icon={<Activity className="size-5" />} title="Nothing has been collected yet">
-            The first collection runs on the schedule above. An administrator can also start one with the tenderline ingest command.
+          <EmptyState illustration={<PostSack />} title="Nothing has been collected yet">
+            {schedule ? `The first collection runs ${schedule}.` : "The first collection has not run yet."} Whoever runs this server can start one sooner.
           </EmptyState>
         </div>
       ) : (

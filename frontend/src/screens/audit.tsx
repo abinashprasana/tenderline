@@ -29,11 +29,11 @@ export function AuditLog() {
   const members_ = members.data ?? [];
   const [words, setWords] = useState("");
   const all = audit.data?.pages.flatMap((page) => page.items) ?? [];
-  // Search the entries already loaded, by what a person reads: who did it and what they did.
+  // Search the entries already loaded, by what a person reads: who did it, what they did and to which notice.
   const terms = words.toLowerCase().split(/\s+/).filter(Boolean);
   const entries = terms.length
     ? all.filter((entry) => {
-        const text = `${actorName(entry, members_)} ${describeAction(entry.action)} ${entry.action}`.toLowerCase();
+        const text = `${actorName(entry, members_)} ${describeAction(entry.action)} ${entry.action} ${entry.subject ?? ""}`.toLowerCase();
         return terms.every((term) => text.includes(term));
       })
     : all;
@@ -42,6 +42,7 @@ export function AuditLog() {
     <>
       <PageHeader
         title="Audit log"
+        art="empty-ledger"
         description="Every suggestion, decision and change, by a person or the assistant. Nothing here can be edited or deleted."
         intro={{
           id: "audit",
@@ -87,7 +88,7 @@ export function AuditLog() {
       <section className="panel px-4 py-2 sm:px-6">
         {audit.isPending ? (
           <SkeletonRows className="py-4" />
-        ) : audit.isError ? (
+        ) : audit.isLoadingError ? (
           <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
         ) : entries.length === 0 ? (
           <EmptyState illustration={<EmptyLog />} title={terms.length ? `Nothing matches “${words.trim()}”` : "No entries for this filter"} />

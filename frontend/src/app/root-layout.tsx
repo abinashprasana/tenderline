@@ -1,7 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouter } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { Tooltip } from "radix-ui";
-import { useCallback } from "react";
+import { useCallback, type CSSProperties } from "react";
 import { Toaster } from "sonner";
 
 import { useSessionKeeper } from "@/auth/use-session";
@@ -9,11 +10,13 @@ import { useTheme } from "@/lib/theme";
 
 export function RootLayout() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const theme = useTheme();
   const onEnded = useCallback(() => {
+    queryClient.clear(); // the next person to sign in here must not see this one's data
     const here = router.state.location.href;
     void router.navigate({ to: "/sign-in", search: { next: here } });
-  }, [router]);
+  }, [queryClient, router]);
   useSessionKeeper(onEnded);
 
   return (
@@ -26,7 +29,7 @@ export function RootLayout() {
           offset={{ bottom: 84, right: 20 }}
           mobileOffset={{ bottom: 136 }}
           closeButton
-          toastOptions={{ classNames: { toast: "glass glass-strong !rounded-xl !text-text !border-hairline" } }}
+          style={{ "--normal-bg": "var(--surface-3)", "--normal-text": "var(--text)", "--normal-border": "var(--hairline-strong)", "--border-radius": "12px" } as CSSProperties}
         />
       </Tooltip.Provider>
     </MotionConfig>

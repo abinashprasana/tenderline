@@ -26,7 +26,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ref,
 ) {
   return (
-    <select ref={ref} className={cn(CONTROL, "h-9 appearance-none bg-no-repeat pr-8", className)} {...props}>
+    <select ref={ref} className={cn(CONTROL, "select h-9 appearance-none bg-no-repeat pr-8", className)} {...props}>
       {children}
     </select>
   );

@@ -18,11 +18,12 @@ import {
   Sparkles,
   Keyboard,
   Sun,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { DropdownMenu } from "radix-ui";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Dialog, DropdownMenu } from "radix-ui";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useMyOrgs, useRuns, useSummary } from "@/api/hooks";
 import { setSession } from "@/auth/session";
@@ -38,6 +39,7 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/use-now";
 import { greeting } from "@/lib/format";
 import { plural, RUN_STATUS, SCREEN } from "@/lib/labels";
+import { useTitle } from "@/lib/title";
 import { ROLE_LABEL, type Role } from "@/lib/permissions";
 import { setReducedTransparency, setTheme, useReducedTransparency, useTheme } from "@/lib/theme";
 
@@ -98,6 +100,14 @@ function wrenGreeting(summary: { notices_awaiting_decision: number; deadlines_ne
   return `${hello}! Nothing is waiting for you. I'll keep watch.`;
 }
 
+/** The name of the screen at a path, as the menu calls it. */
+function pageName(pathname: string): string {
+  const [, , , section, item] = pathname.split("/");
+  if (section === "opportunities" && item) return "Tender in your pipeline";
+  const found = NAV.flatMap((group) => group.items).find((nav) => (section ? nav.to.endsWith(`/${section}`) : nav.exact));
+  return found?.label ?? SCREEN.today;
+}
+
 export function Shell() {
   const org = useOrg();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -106,7 +116,14 @@ export function Shell() {
   const navigate = useNavigate();
   const summary = useSummary(org.id);
   const toDecide = summary.data?.notices_awaiting_decision ?? 0;
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page on screen, not the address being loaded: the old page must not fade in again before it leaves.
+  const pathname = useRouterState({ select: (state) => (state.resolvedLocation ?? state.location).pathname });
+
+  const opener = useRef<HTMLElement | null>(null);
+  const openDrawer = () => {
+    opener.current = document.activeElement as HTMLElement | null;
+    setDrawerOpen(true);
+  };
 
   const [drawerPath, setDrawerPath] = useState(pathname);
   if (drawerPath !== pathname) {
@@ -124,13 +141,9 @@ export function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // The browser tab says how many notices are waiting, so a pinned tab is worth a glance.
-  useEffect(() => {
-    document.title = toDecide > 0 ? `(${toDecide}) Tenderline` : "Tenderline";
-    return () => {
-      document.title = "Tenderline";
-    };
-  }, [toDecide]);
+  // The tab names the page and says how many notices are waiting, so a pinned tab is worth a glance.
+  const page = pageName(pathname);
+  useTitle(toDecide > 0 ? `(${toDecide}) ${page}` : page);
 
   const go = useCallback(
     (key: string) => {
@@ -152,32 +165,46 @@ export function Shell() {
         <Sidebar orgId={org.id} place="side" />
       </aside>
 
-      <AnimatePresence>
-        {drawerOpen ? (
-          <>
-            <motion.div
-              className="fixed inset-0 z-40 bg-[oklch(0.1_0.02_230/0.5)] lg:hidden"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setDrawerOpen(false)}
-            />
-            <motion.aside
-              className="glass glass-strong fixed inset-y-2 left-2 z-50 flex w-[min(17rem,calc(100vw-1rem))] flex-col rounded-2xl lg:hidden"
-              initial={{ x: "-105%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-105%" }}
-              transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-              aria-label="Navigation"
-            >
-              <Sidebar orgId={org.id} place="drawer" />
-            </motion.aside>
-          </>
-        ) : null}
-      </AnimatePresence>
+      {/* A real dialog: focus stays in the menu, Escape closes it, and focus returns to the button that opened it. */}
+      <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <AnimatePresence>
+          {drawerOpen ? (
+            <Dialog.Portal forceMount>
+              <Dialog.Overlay asChild forceMount>
+                <motion.div className="fixed inset-0 z-40 bg-[oklch(0.1_0.02_230/0.5)] lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+              </Dialog.Overlay>
+              <Dialog.Content
+                asChild
+                forceMount
+                aria-describedby={undefined}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  opener.current?.focus();
+                }}
+              >
+                <motion.div
+                  className="glass glass-strong fixed inset-y-2 left-2 z-50 flex w-[min(17rem,calc(100vw-1rem))] flex-col rounded-2xl focus:outline-none lg:hidden"
+                  initial={{ x: "-105%" }}
+                  animate={{ x: 0 }}
+                  exit={{ x: "-105%" }}
+                  transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <Dialog.Title className="sr-only">Menu</Dialog.Title>
+                  <Dialog.Close asChild>
+                    <Button variant="ghost" size="icon" aria-label="Close menu" className="absolute top-2.5 right-2 z-10">
+                      <X className="size-4" />
+                    </Button>
+                  </Dialog.Close>
+                  <Sidebar orgId={org.id} place="drawer" />
+                </motion.div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          ) : null}
+        </AnimatePresence>
+      </Dialog.Root>
 
       <div className="lg:pl-[16.5rem]">
-        <TopBar onMenu={() => setDrawerOpen(true)} onPalette={() => setPaletteOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
+        <TopBar onMenu={openDrawer} onPalette={() => setPaletteOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[90rem] px-4 pt-4 pb-28 focus:outline-none sm:px-6 lg:px-8 lg:pb-16">
           {/* A short fade between pages tells you the content changed without slowing you down. */}
           <motion.div key={pathname} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
@@ -186,7 +213,7 @@ export function Shell() {
         </main>
       </div>
       <TenderlineGuide orgId={org.id} toDecide={summary.data?.notices_awaiting_decision} greeting={wrenGreeting(summary.data)} onShortcuts={() => setShortcutsOpen(true)} />
-      <BottomBar orgId={org.id} toDecide={toDecide} onMore={() => setDrawerOpen(true)} />
+      <BottomBar orgId={org.id} toDecide={toDecide} onMore={openDrawer} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <Shortcuts open={shortcutsOpen} onOpenChange={setShortcutsOpen} onGo={go} />
     </div>

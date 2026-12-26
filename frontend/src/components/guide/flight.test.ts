@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { arc, clipFor, ease, FEET_FROM_BOTTOM, flightMs, heading, onScreen, perchPosition, STAGE_SIZE, wants3D } from "./flight";
+import { arc, canFly, ease, facesRight, FEET_FROM_BOTTOM, flightMs, onScreen, perchPosition, STAGE_SIZE } from "./flight";
 
 const viewport = { width: 1280, height: 720 };
 
@@ -47,33 +47,18 @@ describe("flight", () => {
     expect(flightMs(from, { x: 990, y: 600 })).toBe(520);
     expect(flightMs(from, to)).toBeGreaterThan(900);
     expect(flightMs({ x: 0, y: 0 }, { x: 4000, y: 3000 })).toBe(1250);
-    expect(heading(from, to)).toBeLessThan(0);
-    expect(heading(to, from)).toBeGreaterThan(0);
-    expect(heading(from, { x: 1002, y: 100 })).toBe(0);
+    expect(facesRight(from, to)).toBe(false);
+    expect(facesRight(to, from)).toBe(true);
+    expect(facesRight(from, { x: 1002, y: 100 })).toBe(false);
   });
 });
 
-describe("clips and the 3D switch", () => {
-  it("picks a clip for each mood and place", () => {
-    // At home Wren holds still unless it is lively.
-    expect(clipFor("idle", "home")).toEqual({ clip: "still", loop: true });
-    expect(clipFor("idle", "home", true)).toEqual({ clip: "idle", loop: true });
-    expect(clipFor("idle", "perch", true)).toEqual({ clip: "sit", loop: true });
-    expect(clipFor("idle", "perch")).toEqual({ clip: "sit", loop: true });
-    expect(clipFor("happy", "flying")).toEqual({ clip: "fly", loop: true });
-    expect(clipFor("talk", "perch")).toEqual({ clip: "call", loop: true });
-    expect(clipFor("happy", "home")).toEqual({ clip: "jump", loop: false });
-    expect(clipFor("nod", "home").clip).toBe("eat");
-    expect(clipFor("worried", "perch").clip).toBe("hit");
-    expect(clipFor("sleep", "home").clip).toBe("sleep");
-  });
-
-  it("uses the flat owl on small screens, under reduced motion, when switched off or when 3D failed", () => {
-    const ok = { calm: false, flat: false, width: 1280, failed: false };
-    expect(wants3D(ok)).toBe(true);
-    expect(wants3D({ ...ok, width: 390 })).toBe(false);
-    expect(wants3D({ ...ok, calm: true })).toBe(false);
-    expect(wants3D({ ...ok, flat: true })).toBe(false);
-    expect(wants3D({ ...ok, failed: true })).toBe(false);
+describe("when Wren flies", () => {
+  it("stays in its corner on small screens, under reduced motion or when switched off", () => {
+    const ok = { calm: false, grounded: false, width: 1280 };
+    expect(canFly(ok)).toBe(true);
+    expect(canFly({ ...ok, width: 390 })).toBe(false);
+    expect(canFly({ ...ok, calm: true })).toBe(false);
+    expect(canFly({ ...ok, grounded: true })).toBe(false);
   });
 });

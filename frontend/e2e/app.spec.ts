@@ -22,10 +22,35 @@ test("landing page loads, shows a decision step by step, credits its sources and
 
   // The example walk-through is clearly marked and ends in a recorded decision.
   await expect(page.getByText("Example, not a real notice")).toBeVisible();
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByText("Done. Recorded in the audit log under your name.")).toBeVisible();
+  await expect(page.getByText("Stamped. It's in your pipeline, with its deadline.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Not for us" }).click();
+  await expect(page.getByText("Put aside. Nothing was tracked.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  // Dragging the stamp onto the letter does the same as the button; dropping it elsewhere does nothing.
+  const stamp = page.locator("[data-stamp]");
+  await stamp.scrollIntoViewIfNeeded();
+  const drag = async (to: { x: number; y: number }) => {
+    const from = (await stamp.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height * 0.8);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+  };
+  const at = (await stamp.boundingBox())!;
+  await drag({ x: at.x - 80, y: at.y + 60 });
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  const letter = (await page.getByTestId("example-letter").boundingBox())!;
+  await drag({ x: letter.x + letter.width / 2, y: letter.y + letter.height * 0.8 });
+  await expect(page.getByText("Stamped. It's in your pipeline, with its deadline.")).toBeVisible();
+
+  // Sorting: a trade keeps its own letters and says how many.
+  await page.getByRole("button", { name: "Cleaning" }).click();
+  await expect(page.getByText("2 of 24 letters")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cleaning" })).toHaveAttribute("aria-pressed", "true");
 
   for (const theme of ["dark", "light"] as const) {
     await setTheme(page, theme);
@@ -102,7 +127,7 @@ test("decide: approve all, edit then approve, not for us, and a decision made el
   await expect(card).toBeVisible();
   await api(request, account).post(`/agent-proposals/${target.id}/reject`, { reason: "Decided by a colleague" });
   await card.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByText("Someone has already decided this proposal")).toBeVisible();
+  await expect(page.getByText("Someone has already decided this proposal").first()).toBeVisible();
   const after = await (await api(request, account).get(`/agent-proposals/${target.id}`)).json();
   expect(after.status).toBe("rejected");
 
@@ -161,7 +186,7 @@ test("explore notices, turn the filters into a watchlist, and find the decisions
 test("deadlines by week, audit search, matches by watchlist, live watchlist estimate, palette actions", async ({ page }) => {
   await quietTips(page, account.orgId);
   await page.goto(`/o/${account.orgId}/deadlines`);
-  await expect(page.getByText(/^(This week|Next week|Later)$/).first()).toBeVisible();
+  await expect(page.getByText(/^(This week|Next week|[A-Z][a-z]+ \d{4})$/).first()).toBeVisible();
   await expect(page.getByText("More deadlines on a day")).toBeVisible();
 
   await page.goto(`/o/${account.orgId}/audit?actor=human`);
@@ -204,7 +229,7 @@ test("every screen passes axe in both themes, with introductions showing", async
   await expectAccessible(page, "setup");
 });
 
-test("narrow windows get a bottom bar, and reduced motion and transparency are honoured", async ({ browser }) => {
+test("narrow windows get a bottom bar, and reduced motion and transparency are honoured", async ({ browser, request }) => {
   const phone = await browser.newContext({ viewport: { width: 390, height: 800 } });
   const small = await phone.newPage();
   await restore(small, account);
@@ -215,30 +240,57 @@ test("narrow windows get a bottom bar, and reduced motion and transparency are h
   await bar.getByRole("link", { name: /To decide/ }).click();
   await expect(small.getByRole("heading", { name: "To decide" })).toBeVisible();
   expect(await small.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(small).toHaveTitle(/To decide \| Tenderline$/);
+
+  // No screen runs off the side of a phone, with real tenders in it.
+  const tracked = (await (await api(request, account).get("/opportunities?limit=1")).json()).items[0].id;
+  for (const path of ["", "/approvals", "/opportunities", `/opportunities/${tracked}`, "/deadlines", "/matches", "/notices", "/searches", "/audit", "/ingestion", "/settings"]) {
+    await small.goto(`/o/${account.orgId}${path}`);
+    await expect(small.getByRole("heading", { level: 1 })).toBeVisible();
+    await small.waitForLoadState("networkidle");
+    expect(await small.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBeLessThanOrEqual(0);
+  }
+  await small.goto(`/o/${account.orgId}/approvals`);
+
+  // The phone menu is a real dialog: focus stays inside, Escape closes it and focus goes back to its button.
+  const opener = small.getByRole("button", { name: "Open navigation" });
+  await opener.click();
+  const menu = small.getByRole("dialog", { name: "Menu" });
+  await expect(menu).toBeVisible();
+  for (let i = 0; i < 20; i += 1) await small.keyboard.press("Tab");
+  expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await expectAccessible(small, "phone menu");
+  await small.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await menu.getByRole("link", { name: "Settings" }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(small).toHaveTitle(/Settings \| Tenderline$/);
+
+  // Single-key shortcuts can be switched off, and removing someone asks first.
+  await small.getByLabel("Single-key shortcuts").uncheck();
+  await small.getByRole("heading", { name: "Settings", level: 1 }).click();
+  await small.keyboard.press("?");
+  await expect(small.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
+  await small.getByLabel("Single-key shortcuts").check();
+  await small.getByRole("button", { name: `Remove ${account.login}`, exact: true }).click();
+  await expect(small.getByRole("dialog", { name: "Leave this organisation?" })).toBeVisible();
+  await small.getByRole("button", { name: "Cancel" }).click();
+  await expect(small.getByRole("button", { name: `Remove ${account.login}`, exact: true })).toBeVisible();
   await phone.close();
 
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
   await page.goto("/");
-  // Under reduced motion the aurora draws one still frame when it starts; no animation loop keeps running.
-  await page.waitForSelector("canvas", { state: "attached", timeout: 10_000 });
-  const frames = await page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        let count = 0;
-        const canvas = document.querySelector("canvas");
-        if (!canvas) return resolve(0);
-        const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
-        const original = gl?.drawArrays.bind(gl);
-        if (gl && original)
-          gl.drawArrays = (...args: Parameters<typeof original>) => {
-            count += 1;
-            original(...args);
-          };
-        setTimeout(() => resolve(count), 1000);
-      }),
-  );
-  expect(frames).toBe(0);
+  // Under reduced motion the page opens on finished scenes: nothing is animating, and the stamp is a picture.
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(".wren-up")).toHaveCSS("opacity", "1");
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("Stamped. It's in your pipeline, with its deadline.")).toBeVisible();
+  await expect(page.locator("[data-stamp]")).toHaveAttribute("data-stamp", "picture");
+  expect(await page.locator("[data-stamp] canvas").isVisible()).toBe(false);
 
   await page.goto("/sign-in");
   await page.evaluate(() => (document.documentElement.dataset.transparency = "reduced"));

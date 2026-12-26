@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, Copy, User } from "lucide-react";
+import { ChevronDown, Copy, Sparkles, User } from "lucide-react";
 import { Link, useParams } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import { useState } from "react";
@@ -6,7 +6,8 @@ import { toast } from "sonner";
 
 import type { AuditEntry, Member } from "@/api/hooks";
 import { cn } from "@/lib/cn";
-import { dateTime, dayHeading, humanise, relative } from "@/lib/format";
+import { dateTime, dayHeading, humanise, relative, shortTitle } from "@/lib/format";
+import { plural } from "@/lib/labels";
 import { useNow } from "@/lib/use-now";
 
 const GRAFANA = import.meta.env.VITE_GRAFANA_URL as string | undefined;
@@ -29,37 +30,61 @@ export function AuditTimeline({
   members,
   stagger = true,
   byDay = false,
+  limit,
 }: {
   entries: AuditEntry[];
   members: Member[];
   stagger?: boolean;
   /** Put a "Today" / "Yesterday" / date heading above each day's entries. */
   byDay?: boolean;
+  /** Show only this many rows, after folding. */
+  limit?: number;
 }) {
   const now = useNow();
+  const rows = foldAssistantRuns(entries).slice(0, limit);
   return (
     <ol className="relative flex flex-col">
       <span className="absolute top-2 bottom-2 left-[15px] w-px bg-hairline" aria-hidden />
-      {entries.map((entry, index) => (
+      {rows.map(({ entry, suggestions }, index) => (
         <motion.li
           key={entry.id}
           initial={stagger ? { opacity: 0, x: -4 } : false}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.2, delay: stagger ? Math.min(index, 12) * 0.03 : 0, ease: [0.22, 1, 0.36, 1] }}
         >
-          {byDay && (index === 0 || dayKey(entries[index - 1]!.occurred_at) !== dayKey(entry.occurred_at)) ? (
+          {byDay && (index === 0 || dayKey(rows[index - 1]!.entry.occurred_at) !== dayKey(entry.occurred_at)) ? (
             <h2 className="relative z-10 -ml-1 mt-3 mb-1 inline-block rounded-full bg-surface px-2 py-0.5 text-xs font-semibold first:mt-0">
               {dayHeading(entry.occurred_at, now)}
             </h2>
           ) : null}
-          <AuditRow entry={entry} members={members} />
+          <AuditRow entry={entry} members={members} suggestions={suggestions} />
         </motion.li>
       ))}
     </ol>
   );
 }
 
-function AuditRow({ entry, members }: { entry: AuditEntry; members: Member[] }) {
+/**
+ * Reading one notice leaves several entries: an assessment and one line per suggestion. Next to each other and
+ * about the same notice, they are one event to a person, so they become one row. Nothing is dropped: the row
+ * says how many suggestions it stands for.
+ */
+export function foldAssistantRuns(entries: AuditEntry[]): { entry: AuditEntry; suggestions: number }[] {
+  const rows: { entry: AuditEntry; suggestions: number }[] = [];
+  for (const entry of entries) {
+    const last = rows[rows.length - 1];
+    const foldable = (e: AuditEntry) => e.actor_type === "agent" && Boolean(e.subject) && (e.action === "match.qualified" || e.action === "proposal.created");
+    const suggestion = foldable(entry) && entry.action === "proposal.created" ? 1 : 0;
+    const both = last && entry.action === "match.qualified" && last.entry.action === "match.qualified"; // two readings stay two rows
+    if (last && !both && foldable(entry) && foldable(last.entry) && last.entry.subject === entry.subject) {
+      last.suggestions += suggestion;
+      if (entry.action === "match.qualified") last.entry = entry; // its details hold the reasons
+    } else rows.push({ entry, suggestions: suggestion });
+  }
+  return rows;
+}
+
+function AuditRow({ entry, members, suggestions }: { entry: AuditEntry; members: Member[]; suggestions: number }) {
   const [open, setOpen] = useState(false);
   const agent = entry.actor_type === "agent";
   const hasDiff = entry.before !== null || entry.after !== null;
@@ -73,14 +98,17 @@ function AuditRow({ entry, members }: { entry: AuditEntry; members: Member[] }) 
         )}
         aria-hidden
       >
-        {agent ? <Bot className="size-4" /> : <User className="size-4" />}
+        {agent ? <Sparkles className="size-4" /> : <User className="size-4" />}
       </span>
       <div className="min-w-0 flex-1 pt-1">
         <p className="text-sm">
           <span className="font-medium">{actorName(entry, members)}</span>{" "}
-          <span className="text-muted">{describeAction(entry.action)}</span>
+          <span className="text-muted">
+            {entry.action === "match.qualified" && suggestions ? `assessed a notice and suggested ${plural(suggestions, "action")}` : describeAction(entry.action)}
+          </span>
           <EntityLink entry={entry} />
         </p>
+        {entry.subject ? <p className="line-clamp-1 text-sm">{shortTitle(entry.subject)}</p> : null}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">
           <time dateTime={entry.occurred_at} title={dateTime(entry.occurred_at)}>
             {relative(entry.occurred_at)}

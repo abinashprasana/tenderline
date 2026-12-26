@@ -7,8 +7,10 @@ import { describeError } from "@/api/errors";
 import { useMetadata } from "@/api/hooks";
 import { startSession, safeNext } from "@/auth/session";
 import { Logo } from "@/components/logo";
+import { OfficeBackdrop } from "@/components/scene";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
+import { useTitle } from "@/lib/title";
 
 export const NEXT_KEY = "tenderline.next";
 
@@ -21,6 +23,7 @@ function GitHubMark() {
 }
 
 export function SignIn() {
+  useTitle("Sign in");
   const { next } = useSearch({ from: "/sign-in" });
   const navigate = useNavigate();
   const metadata = useMetadata();
@@ -63,12 +66,13 @@ export function SignIn() {
   const isDev = metadata.data?.env === "dev";
 
   return (
-    <main className="app-backdrop grain relative grid min-h-dvh place-items-center px-4 py-10">
+    <main className="relative isolate grid min-h-dvh place-items-center px-4 py-10 lg:justify-items-start lg:pl-[12vw]">
+      <OfficeBackdrop />
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-        className="glass w-full max-w-sm rounded-2xl p-7"
+        className="glass glass-strong w-full max-w-sm rounded-2xl p-7"
         aria-labelledby="sign-in-title"
       >
         <Link to="/" className="inline-flex" aria-label="Tenderline home">
@@ -78,7 +82,7 @@ export function SignIn() {
           Sign in
         </h1>
         <p className="mt-1 text-sm text-muted">
-          First time here? You will set up your company and see your first tenders in about a minute.
+          First time here? You'll set up your company and see your first tenders in about a minute.
         </p>
 
         {isDev ? (

@@ -2,11 +2,11 @@ import { Link } from "@tanstack/react-router";
 import { animate, motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef } from "react";
 
-import type { Deadline, Summary } from "@/api/hooks";
+import type { Summary, UpcomingDeadline } from "@/api/hooks";
+import { CalendarLeaf } from "@/components/calendar-leaf";
 import { Tooltip } from "@/components/ui/states";
 import { cn } from "@/lib/cn";
-import { countdown, date, fullDateTime, STATUS_LABEL } from "@/lib/format";
-import { plural } from "@/lib/labels";
+import { countdown, STATUS_LABEL, shortTitle } from "@/lib/format";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -48,7 +48,8 @@ const STATUS_HINT: Record<string, string> = {
 
 /** Tenders in the pipeline by status: open stages first, then outcomes. Each row opens the pipeline. */
 export function PipelineBars({ byStatus, orgId }: { byStatus: Summary["opportunities_by_status"]; orgId: string }) {
-  const order = ["new", "bid", "submitted", "won", "lost", "no_bid"];
+  // The stages a tender moves through always show; a result shows once there is one.
+  const order = ["new", "bid", "submitted", ...["won", "lost", "no_bid"].filter((status) => (byStatus[status] ?? 0) > 0)];
   const max = Math.max(1, ...order.map((s) => byStatus[s] ?? 0));
   const colour: Record<string, string> = {
     new: "bg-info",
@@ -59,7 +60,7 @@ export function PipelineBars({ byStatus, orgId }: { byStatus: Summary["opportuni
     no_bid: "bg-faint",
   };
   return (
-    <ul className="flex flex-1 flex-col justify-between gap-1" aria-label="Tenders in the pipeline by status">
+    <ul className="panel flex flex-col gap-0.5 p-3" aria-label="Tenders in the pipeline by status">
       {order.map((status, index) => {
         const count = byStatus[status] ?? 0;
         return (
@@ -89,194 +90,59 @@ export function PipelineBars({ byStatus, orgId }: { byStatus: Summary["opportuni
   );
 }
 
-/** Notices waiting for a decision per fit band of ten points. Hover or focus a bar for its count. */
-export function FitHistogram({ buckets }: { buckets: Summary["fit_score_histogram"] }) {
-  const max = Math.max(1, ...buckets.map((b) => b.notices));
-  const total = buckets.reduce((sum, b) => sum + b.notices, 0);
-  return (
-    <figure className="flex flex-1 flex-col">
-      <div className="flex min-h-36 flex-1 items-end gap-1.5" role="group" aria-label={`Fit of ${plural(total, "notice")} waiting for a decision`}>
-        {buckets.map((bucket, index) => {
-          const height = (bucket.notices / max) * 100;
-          const band = bucket.lower >= 70 ? "bg-won" : bucket.lower >= 40 ? "bg-soon" : "bg-lost/80";
-          const words = bucket.lower >= 70 ? "strong fit" : bucket.lower >= 40 ? "possible fit" : "weak fit";
-          return (
-            <Tooltip key={bucket.lower} label={`Fit ${bucket.lower} to ${bucket.upper} (${words}): ${plural(bucket.notices, "notice")}`}>
-              <div tabIndex={0} className="group flex h-full flex-1 flex-col items-center justify-end gap-1 rounded-sm">
-                {bucket.notices ? <span className="tabular font-mono text-[0.6875rem] text-muted">{bucket.notices}</span> : null}
-                <motion.div
-                  className={cn("w-full rounded-t-[4px] transition-[filter] group-hover:brightness-125", bucket.notices ? band : "bg-surface-2")}
-                  initial={{ height: 0 }}
-                  animate={{ height: bucket.notices ? `${Math.max(height, 4)}%` : "2px" }}
-                  transition={{ duration: 0.56, delay: index * 0.03, ease: EASE }}
-                />
-              </div>
-            </Tooltip>
-          );
-        })}
-      </div>
-      <figcaption className="mt-2 flex justify-between text-[0.6875rem] text-muted">
-        <span>Weak</span>
-        <span>Possible</span>
-        <span>Strong</span>
-      </figcaption>
-    </figure>
-  );
-}
-
 const KIND_WORD: Record<string, string> = { submission: "Submission deadline", reminder: "Reminder", clarification: "Clarification deadline", custom: "Milestone" };
 
-/** The next 30 days as a strip: one dot per deadline. Each dot opens its tender. */
-export function DeadlineRiver({
-  deadlines,
-  now,
-  orgId,
-  titles,
-  days = 30,
-}: {
-  deadlines: Deadline[];
-  now: number;
-  orgId: string;
-  titles: Map<string, string>;
-  days?: number;
-}) {
-  const end = now + days * 86_400_000;
-  const upcoming = deadlines.filter((d) => {
-    const t = new Date(d.due_at).getTime();
-    return t >= now && t <= end;
-  });
-  const left = (iso: string) => `${((new Date(iso).getTime() - now) / (end - now)) * 100}%`;
-  const weeks = [0, 7, 14, 21, 28].filter((d) => d <= days);
-  // Stack dots that land on the same day.
-  const lanes = new Map<string, number>();
-  return (
-    <figure>
-      <div className="relative h-24" role="group" aria-label={`${plural(upcoming.length, "deadline")} in the next ${days} days`}>
-        <div className="absolute inset-x-0 bottom-6 h-px bg-hairline-strong" />
-        {weeks.map((d) => (
-          <div key={d} className="absolute bottom-0 -translate-x-1/2 text-[0.6875rem] text-muted first:translate-x-0" style={{ left: `${(d / days) * 100}%` }}>
-            {d === 0 ? "Today" : date(new Date(now + d * 86_400_000).toISOString(), { year: undefined })}
-          </div>
-        ))}
-        <div className="absolute top-0 bottom-6 left-0 w-px bg-accent" />
-        {upcoming.map((d, index) => {
-          const day = d.due_at.slice(0, 10);
-          const lane = lanes.get(day) ?? 0;
-          lanes.set(day, lane + 1);
-          const submission = d.kind === "submission";
-          const label = `${KIND_WORD[d.kind] ?? "Deadline"}: ${titles.get(d.opportunity_id) ?? "a tracked tender"}. ${fullDateTime(d.due_at)}`;
-          return (
-            <Tooltip key={d.id} label={label}>
-              <motion.span
-                className="absolute -translate-x-1/2"
-                style={{ left: left(d.due_at), bottom: `${1.75 + lane * 0.9}rem` }}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.32, delay: Math.min(index, 20) * 0.025, ease: EASE }}
-              >
-                <Link
-                  to="/o/$orgId/opportunities/$oppId"
-                  params={{ orgId, oppId: d.opportunity_id }}
-                  aria-label={label}
-                  className={cn(
-                    "block size-3 rounded-full ring-2 ring-surface transition-transform hover:scale-150 focus-visible:scale-150",
-                    submission ? "bg-lost" : d.kind === "reminder" ? "bg-soon" : "bg-info",
-                  )}
-                />
-              </motion.span>
-            </Tooltip>
-          );
-        })}
-      </div>
-      <figcaption className="mt-2 flex flex-wrap gap-4 text-xs text-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-lost" /> Submission deadline
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-soon" /> Reminder
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-info" /> Other
-        </span>
-      </figcaption>
-    </figure>
-  );
-}
-
-/** Waiting notices grouped into the three fit bands the histogram colours, as plain numbers. */
-export function FitBands({ buckets, orgId }: { buckets: Summary["fit_score_histogram"]; orgId: string }) {
+/** How the waiting notices split into strong, possible and weak fits: one bar and its three numbers. */
+export function FitBands({ buckets }: { buckets: Summary["fit_score_histogram"] }) {
   const count = (from: number, to: number) => buckets.filter((b) => b.lower >= from && b.lower < to).reduce((sum, b) => sum + b.notices, 0);
   const bands = [
-    { label: "Strong", range: "70 and up", notices: count(70, 101), dot: "bg-won" },
-    { label: "Possible", range: "40 to 69", notices: count(40, 70), dot: "bg-soon" },
-    { label: "Weak", range: "under 40", notices: count(0, 40), dot: "bg-lost/80" },
-  ];
-  const strong = bands[0]?.notices ?? 0;
+    { label: "strong", notices: count(70, 101), colour: "bg-won" },
+    { label: "possible", notices: count(40, 70), colour: "bg-soon" },
+    { label: "weak", notices: count(0, 40), colour: "bg-lost" },
+  ].filter((band) => band.notices > 0);
+  if (!bands.length) return null;
   return (
-    <div className="mt-4 border-t border-hairline pt-4">
-      <dl className="grid grid-cols-3 gap-2">
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-[0.8125rem] text-muted">
+      <span className="flex h-1.5 min-w-32 flex-1 gap-0.5 overflow-hidden rounded-full" aria-hidden>
         {bands.map((band) => (
-          <div key={band.label} className="rounded-lg bg-surface-2/60 px-3 py-2">
-            <dt className="flex items-center gap-1.5 text-xs text-muted">
-              <span className={cn("size-2 rounded-full", band.dot)} />
-              {band.label}
-            </dt>
-            <dd className="tabular mt-1 font-mono text-lg leading-none">{band.notices}</dd>
-            <dd className="mt-1 text-[0.6875rem] text-muted">{band.range}</dd>
-          </div>
+          <span key={band.label} className={cn("rounded-full", band.colour)} style={{ flexGrow: band.notices }} />
         ))}
-      </dl>
-      {strong ? (
-        <Link to="/o/$orgId/approvals" params={{ orgId }} search={{ filter: "strong" }} className="mt-3 inline-flex text-sm text-accent underline-offset-4 hover:underline">
-          Review the {plural(strong, "strong fit")} first
-        </Link>
-      ) : null}
+      </span>
+      {bands.map((band) => (
+        <span key={band.label} className="inline-flex items-center gap-1.5">
+          <span className={cn("size-2 rounded-full", band.colour)} aria-hidden />
+          {band.notices} {band.label}
+        </span>
+      ))}
     </div>
   );
 }
 
-/** The next few dated items, nearest first, so the strip above has names attached. */
-export function NextDeadlines({
-  deadlines,
-  now,
-  orgId,
-  titles,
-  count = 3,
-}: {
-  deadlines: Deadline[];
-  now: number;
-  orgId: string;
-  titles: Map<string, string>;
-  count?: number;
-}) {
+/** The next few dated items, nearest first, each with its date torn off a calendar. */
+export function NextDeadlines({ deadlines, now, orgId, count = 5 }: { deadlines: UpcomingDeadline[]; now: number; orgId: string; count?: number }) {
   const next = deadlines
     .filter((d) => new Date(d.due_at).getTime() >= now)
     .sort((a, b) => a.due_at.localeCompare(b.due_at))
     .slice(0, count);
-  if (!next.length) return null;
   return (
-    <div className="mt-4 border-t border-hairline pt-3">
-      <h3 className="text-xs font-medium text-muted">Coming up first</h3>
-      <ul className="mt-1.5 flex flex-col">
-        {next.map((d) => (
-          <li key={d.id}>
-            <Link
-              to="/o/$orgId/opportunities/$oppId"
-              params={{ orgId, oppId: d.opportunity_id }}
-              className="-mx-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-2 text-sm transition-colors hover:bg-surface-2"
-            >
-              <span className={cn("size-2 rounded-full", d.kind === "submission" ? "bg-lost" : d.kind === "reminder" ? "bg-soon" : "bg-info")} />
-              <span className="min-w-0">
-                <span className="block truncate">{titles.get(d.opportunity_id) ?? "A tracked tender"}</span>
-                <span className="block text-xs text-muted">
-                  {KIND_WORD[d.kind] ?? "Deadline"}, {date(d.due_at, { year: undefined })}
-                </span>
+    <ul className="panel divide-y divide-hairline overflow-hidden">
+      {next.map((d) => (
+        <li key={d.id}>
+          <Link
+            to="/o/$orgId/opportunities/$oppId"
+            params={{ orgId, oppId: d.opportunity_id }}
+            className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-surface-2"
+          >
+            <CalendarLeaf at={d.due_at} />
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-2 leading-snug font-medium group-hover:text-accent">{shortTitle(d.opportunity_title)}</span>
+              <span className="mt-0.5 block text-[0.8125rem] text-muted">
+                {KIND_WORD[d.kind] ?? "Deadline"}, {countdown(d.due_at, now)} left
               </span>
-              <span className={cn("tabular font-mono text-xs", d.kind === "submission" ? "text-soon" : "text-muted")}>{countdown(d.due_at, now)}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

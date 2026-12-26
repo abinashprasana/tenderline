@@ -232,7 +232,7 @@ export function PayloadView({
             <li key={n} className="rounded-lg border border-hairline bg-surface-2 px-2.5 py-1 text-sm">
               <span className="tabular font-mono">{n}</span> days before
               {deadline ? (
-                <span className="text-faint"> · {date(new Date(new Date(deadline).getTime() - n * 86_400_000).toISOString())}</span>
+                <span className="text-faint">, {date(new Date(new Date(deadline).getTime() - n * 86_400_000).toISOString())}</span>
               ) : null}
             </li>
           ))}

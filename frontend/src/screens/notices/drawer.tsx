@@ -5,7 +5,7 @@ import { Dialog } from "radix-ui";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { useNotice, useNoticeVersions, useOpportunities, useTrackNotice } from "@/api/hooks";
+import { useNotice, useNoticeVersions, useTrackedOpportunity, useTrackNotice } from "@/api/hooks";
 import { useCan, useOrg } from "@/app/org";
 import { CpvChip } from "@/components/cpv-picker";
 import { DeadlineChip } from "@/components/deadline-chip";
@@ -50,10 +50,10 @@ function DrawerBody({ id }: { id: string }) {
   const org = useOrg();
   const notice = useNotice(id);
   const versions = useNoticeVersions(id);
-  const opportunities = useOpportunities(org.id);
+  const tracking = useTrackedOpportunity(org.id, id);
   const track = useTrackNotice(org.id);
   const canWrite = useCan("write");
-  const tracked = opportunities.data?.items.find((o) => o.notice_id === id);
+  const tracked = tracking.data;
   const n = notice.data;
   useEffect(() => {
     if (n) rememberNotice(n.id, n.title);
@@ -72,7 +72,7 @@ function DrawerBody({ id }: { id: string }) {
       <div className="flex-1 overflow-y-auto px-5 py-4">
         {notice.isPending ? (
           <SkeletonRows rows={5} />
-        ) : notice.isError ? (
+        ) : notice.isLoadingError ? (
           <ErrorState error={notice.error} onRetry={() => void notice.refetch()} />
         ) : n ? (
           <div className="flex flex-col gap-6">
@@ -86,7 +86,7 @@ function DrawerBody({ id }: { id: string }) {
                     In your pipeline: open it
                   </Link>
                 </Button>
-              ) : canWrite ? (
+              ) : canWrite && !tracking.isPending ? (
                 <Button
                   size="sm"
                   variant="primary"
@@ -172,8 +172,10 @@ function DrawerBody({ id }: { id: string }) {
                     </motion.li>
                   ))}
                 </ol>
+              ) : versions.isLoadingError ? (
+                <ErrorState error={versions.error} onRetry={() => void versions.refetch()} />
               ) : (
-                <p className="text-sm text-faint">Loading…</p>
+                <p className="text-sm text-faint">{versions.isPending ? "Loading…" : "No earlier versions."}</p>
               )}
             </section>
           </div>

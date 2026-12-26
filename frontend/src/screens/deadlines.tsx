@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { useMemo, useState } from "react";
 
-import { useDeadlines, useOpportunities, type Deadline } from "@/api/hooks";
+import { useDeadlines, type UpcomingDeadline } from "@/api/hooks";
 import { useOrg } from "@/app/org";
 import { DeadlineChip } from "@/components/deadline-chip";
 import { EmptyCalendar } from "@/components/illustrations";
@@ -11,15 +11,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows, Tooltip } from "@/components/ui/states";
 import { cn } from "@/lib/cn";
-import { dayHeading, humanise } from "@/lib/format";
+import { dayHeading, dayKey, humanise, shortTitle } from "@/lib/format";
 import { downloadCalendar } from "@/lib/ics";
 import { plural, SCREEN } from "@/lib/labels";
 import { useNow } from "@/lib/use-now";
-
-const dayKey = (iso: string) => {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 /** Monday 00:00 of the week containing `ms`, local time. */
 function weekStart(ms: number): number {
@@ -29,29 +24,28 @@ function weekStart(ms: number): number {
   return d.getTime();
 }
 
-/** "This week", "Next week" or "Later", for a yyyy-mm-dd day key. */
+/** "This week", "Next week" or the month, for a yyyy-mm-dd day key. */
 function weekGroup(key: string, now: number): string {
   const week = weekStart(now);
   const day = new Date(`${key}T12:00:00`).getTime();
   if (day < week + 7 * 86_400_000) return "This week";
   if (day < week + 14 * 86_400_000) return "Next week";
-  return "Later";
+  return new Intl.DateTimeFormat("en-IE", { month: "long", year: "numeric" }).format(day);
 }
 
 export function Deadlines() {
   const org = useOrg();
   const deadlines = useDeadlines(org.id, 120);
-  const opportunities = useOpportunities(org.id);
   const titles = useMemo(
-    () => new Map((opportunities.data?.items ?? []).map((o) => [o.id, o.notice_title])),
-    [opportunities.data],
+    () => new Map((deadlines.data ?? []).map((d) => [d.opportunity_id, shortTitle(d.opportunity_title)])),
+    [deadlines.data],
   );
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const now = useNow();
 
   const byDay = useMemo(() => {
     const upcoming = (deadlines.data ?? []).filter((d) => !d.fired_at && new Date(d.due_at).getTime() >= now - 86_400_000);
-    const map = new Map<string, Deadline[]>();
+    const map = new Map<string, UpcomingDeadline[]>();
     for (const d of upcoming) map.set(dayKey(d.due_at), [...(map.get(dayKey(d.due_at)) ?? []), d]);
     return map;
   }, [deadlines.data, now]);
@@ -62,6 +56,7 @@ export function Deadlines() {
     <>
       <PageHeader
         title={SCREEN.deadlines}
+        art="empty-calendar"
         description="Submission deadlines and reminders for every tender in your pipeline, for the next four months."
         intro={{
           id: "deadlines",
@@ -92,7 +87,7 @@ export function Deadlines() {
       />
       {deadlines.isPending ? (
         <SkeletonRows />
-      ) : deadlines.isError ? (
+      ) : deadlines.isLoadingError ? (
         <ErrorState error={deadlines.error} onRetry={() => void deadlines.refetch()} />
       ) : upcoming.length === 0 ? (
         <div className="panel">
@@ -101,7 +96,7 @@ export function Deadlines() {
           </EmptyState>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <section className="panel p-2 sm:p-4" aria-label="Agenda">
             {selectedDay ? (
               <div className="flex items-center justify-between px-2 pb-2">
@@ -120,7 +115,7 @@ export function Deadlines() {
                 <li key={key} className="border-b border-hairline last:border-0">
                   {firstOfGroup && !selectedDay ? (
                     <p className="flex items-baseline gap-2 px-2 pt-5 pb-1 first:pt-2">
-                      <span className="text-sm font-semibold">{group}</span>
+                      <span className="text-base font-semibold">{group}</span>
                       <span className="text-xs text-muted">{plural(count, "item")}</span>
                     </p>
                   ) : null}
@@ -136,14 +131,14 @@ export function Deadlines() {
                         <Link
                           to="/o/$orgId/opportunities/$oppId"
                           params={{ orgId: org.id, oppId: d.opportunity_id }}
-                          className="flex min-w-0 items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-surface-2"
+                          className="group flex min-w-0 items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-2.5 hover:bg-surface-2 max-sm:flex-wrap"
                         >
                           <span className="tabular w-12 shrink-0 font-mono text-xs text-muted">
                             {new Intl.DateTimeFormat("en-IE", { hour: "2-digit", minute: "2-digit" }).format(new Date(d.due_at))}
                           </span>
                           <Badge tone={d.kind === "submission" ? "lost" : d.kind === "reminder" ? "soon" : "info"}>{humanise(d.kind)}</Badge>
-                          <span className="min-w-0 flex-1 truncate text-sm">{titles.get(d.opportunity_id) ?? "Opportunity"}</span>
-                          <DeadlineChip at={d.due_at} />
+                          <span className="min-w-0 flex-1 text-sm group-hover:text-accent max-sm:order-last max-sm:basis-full sm:truncate">{titles.get(d.opportunity_id) ?? "Opportunity"}</span>
+                          <DeadlineChip at={d.due_at} className="max-sm:ml-auto" />
                         </Link>
                       </li>
                     ))}
@@ -167,14 +162,20 @@ function MonthHeatmap({
   selected,
   onSelect,
 }: {
-  counts: Map<string, Deadline[]>;
+  counts: Map<string, UpcomingDeadline[]>;
   titles: Map<string, string>;
   now: number;
   selected: string | null;
   onSelect: (day: string | null) => void;
 }) {
-  const [offset, setOffset] = useState(0);
   const today = new Date(now);
+  // Open on the month of the next deadline, not on an empty page.
+  const [offset, setOffset] = useState(() => {
+    const next = [...counts.keys()].sort()[0];
+    if (!next) return 0;
+    const [year, month] = next.split("-").map(Number);
+    return Math.max(0, Math.min(3, (year! - today.getFullYear()) * 12 + month! - 1 - today.getMonth()));
+  });
   const first = new Date(today.getFullYear(), today.getMonth() + offset, 1);
   const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const lead = (first.getDay() + 6) % 7; // Monday first
@@ -220,7 +221,7 @@ function MonthHeatmap({
                 isToday && "ring-1 ring-accent",
                 selected === key && "ring-2 ring-accent",
               )}
-              style={list.length ? { background: `color-mix(in oklch, var(--soon) ${18 + intensity * 50}%, transparent)` } : undefined}
+              style={list.length ? { background: `color-mix(in oklch, var(--soon) ${14 + intensity * 24}%, transparent)` } : undefined}
             >
               {day}
             </button>
@@ -236,7 +237,7 @@ function MonthHeatmap({
       </div>
       <div className="mt-3 flex items-center gap-2 text-[0.6875rem] text-muted" aria-hidden>
         Fewer
-        {[18, 35, 52, 68].map((pct) => (
+        {[14, 22, 30, 38].map((pct) => (
           <span key={pct} className="size-3 rounded-sm" style={{ background: `color-mix(in oklch, var(--soon) ${pct}%, transparent)` }} />
         ))}
         More deadlines on a day

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AuditEntry, Deadline, Opportunity, Proposal } from "@/api/hooks";
+import type { AuditEntry, Opportunity, Proposal, UpcomingDeadline } from "@/api/hooks";
 import { previousVisit } from "@/lib/first-run";
 import { dayHeading, greeting } from "@/lib/format";
 import { buildCalendar } from "@/lib/ics";
@@ -16,10 +16,10 @@ const proposal = (notice: string, fit: number): Proposal =>
   ({ id: `${notice}-${fit}`, notice_id: notice, notice_version: 1, fit_score: fit, action_type: "create_opportunity", status: "pending" }) as Proposal;
 const opportunity = (id: string, over: Partial<Opportunity> = {}): Opportunity =>
   ({ id, notice_id: `n-${id}`, notice_title: `Tender ${id}`, status: "new", flags: {}, allowed_transitions: ["bid", "no_bid"], deadlines: [], pending_proposals: 0, ...over }) as Opportunity;
-const deadline = (opp: string, days: number, kind = "submission"): Deadline =>
-  ({ id: `${opp}-${days}`, opportunity_id: opp, kind, due_at: inDays(days), note: null, source: "notice", proposal_id: null, fired_at: null }) as Deadline;
+const deadline = (opp: string, days: number, status = "new", kind = "submission"): UpcomingDeadline =>
+  ({ id: `${opp}-${days}`, opportunity_id: opp, kind, due_at: inDays(days), note: null, source: "notice", proposal_id: null, fired_at: null, opportunity_title: `Tender ${opp}`, opportunity_status: status });
 
-const base = { now: NOW, deadlines: [], pending: [], opportunities: [], watchlists: 1, assessing: 0, titles: new Map<string, string>() };
+const base = { now: NOW, deadlines: [], pending: [], opportunities: [], watchlists: 1, assessing: 0 };
 
 describe("greeting", () => {
   it("follows the local time of day and is neutral at night", () => {
@@ -37,16 +37,13 @@ describe("next best action", () => {
     const action = nextAction({
       ...base,
       deadlines: [deadline("a", 10), deadline("b", 2)],
-      opportunities: [opportunity("a"), opportunity("b")],
       pending: [proposal("n1", 90)],
-      titles: new Map([["b", "Tender b"]]),
     });
     expect(action).toMatchObject({ kind: "deadline", oppId: "b", title: "Tender b" });
   });
 
   it("ignores deadlines on tenders that are already closed", () => {
-    const action = nextAction({ ...base, deadlines: [deadline("a", 1)], opportunities: [opportunity("a", { status: "won", allowed_transitions: [] })] });
-    expect(action.kind).toBe("clear");
+    for (const status of ["won", "lost", "no_bid"]) expect(nextAction({ ...base, deadlines: [deadline("a", 1, status)] }).kind).toBe("clear");
   });
 
   it("then strong fits, counted per notice", () => {

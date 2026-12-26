@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { safeNext, tokenExpiry } from "@/auth/session";
 import { validatePayload } from "@/screens/approvals/payload";
 
-import { countdown, money, moneyShort, urgency } from "./format";
+import { countdown, dayKey, firstName, money, moneyShort, splitTitle, urgency } from "./format";
 import { can } from "./permissions";
 
 describe("money", () => {
@@ -67,5 +67,37 @@ describe("session helpers", () => {
     const payload = btoa(JSON.stringify({ exp: 2_000_000_000 })).replace(/=+$/, "");
     expect(tokenExpiry(`a.${payload}.b`)).toBe(2_000_000_000_000);
     expect(tokenExpiry("garbage")).toBe(0);
+  });
+});
+
+describe("the deadline filter", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = zone;
+  });
+  it.each(["Europe/Dublin", "Europe/Brussels", "America/New_York", "UTC"])("shows the day that was picked, in %s", (tz) => {
+    process.env.TZ = tz;
+    for (const day of ["2027-07-10", "2027-01-10", "2027-03-28"]) {
+      expect(dayKey(new Date(`${day}T00:00:00`).toISOString())).toBe(day);
+    }
+  });
+});
+
+describe("firstName", () => {
+  it("prefers a real name, tidies an email login and leaves other logins alone apart from a capital", () => {
+    expect(firstName("Aoife Byrne", "aoife-b")).toBe("Aoife");
+    expect(firstName(null, "niamh.kelly42@example.ie")).toBe("Niamh");
+    expect(firstName("", "sean99@example.ie")).toBe("Sean");
+    expect(firstName("42@example.ie", "42@example.ie")).toBe("42");
+    expect(firstName(undefined, "octo-cat")).toBe("Octo-cat");
+  });
+});
+
+describe("splitTitle", () => {
+  it("takes TED's country and category off the front, and leaves other titles alone", () => {
+    expect(splitTitle("Ireland – School meals – Hot meals – Scoil Iosa")).toEqual({ title: "Hot meals – Scoil Iosa", category: "School meals" });
+    expect(splitTitle("Website and content management system")).toEqual({ title: "Website and content management system", category: null });
+    expect(splitTitle("Phase one – phase two")).toEqual({ title: "Phase one – phase two", category: null });
+    expect(splitTitle("  ")).toEqual({ title: "Untitled notice", category: null });
   });
 });
