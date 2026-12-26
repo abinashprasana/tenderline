@@ -21,6 +21,7 @@ import httpx
 log = logging.getLogger(__name__)
 
 SEARCH_PATH = "/v3/notices/search"
+MAX_RETRY_AFTER = 600.0  # seconds; asked to stay away longer than this, the run ends and the next one tries
 
 # Fields requested for every notice. Names are the TED search field names (see TED field list).
 SEARCH_FIELDS = [
@@ -143,6 +144,8 @@ class TedClient:
                 retry_after = parse_retry_after(resp.headers.get("Retry-After"))
                 delay = retry_after if retry_after is not None else self.backoff_delay(attempt)
                 last_error = f"HTTP {resp.status_code}"
+                if delay > MAX_RETRY_AFTER:
+                    raise TedError(f"TED asked for a {delay:.0f}s pause ({last_error})")
                 log.warning("TED %s, retrying in %.1fs (attempt %d)", resp.status_code, delay, attempt + 1)
                 self._sleep(delay)
                 continue

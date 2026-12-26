@@ -1,4 +1,7 @@
+import contextlib
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +9,7 @@ from sqlalchemy import text
 
 from tenderline import ratelimit
 from tenderline.api.app import create_app
+from tenderline.api.routers import orgs
 from tenderline.config import get_settings
 from tenderline.db import owner_session
 from tenderline.security import create_token
@@ -214,3 +218,36 @@ def test_env_defaults_to_production_so_the_dev_token_is_off_unless_asked_for(mon
 
     monkeypatch.delenv("ENV", raising=False)
     assert Settings(_env_file=None).env == "prod" and not Settings(_env_file=None).is_dev
+
+
+@pytest.mark.parametrize("change", ["remove", "demote"])
+def test_two_owners_acting_on_each_other_at_once_leave_one_owner(client, make_org, monkeypatch, change):
+    a = make_org()
+    first, second = a["user_id"], add_user(a["org_id"], "owner")
+    # Hold each request after it has counted the owners, until the other has counted too. If the two are
+    # properly serialised the second never gets that far, and the barrier gives up.
+    both_counted = threading.Barrier(2, timeout=2)
+    real_count = orgs._owner_count
+
+    def counted(ctx):
+        count = real_count(ctx)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both_counted.wait()
+        return count
+
+    monkeypatch.setattr(orgs, "_owner_count", counted)
+
+    def act(actor, target):
+        url = f"/v1/organisations/{a['org_id']}/members/{target}"
+        if change == "remove":
+            return client.delete(url, headers=auth_headers(actor)).status_code
+        return client.patch(url, json={"role": "viewer"}, headers=auth_headers(actor)).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(act, (first, second), (second, first)))
+    with owner_session() as s:
+        owners = s.execute(
+            text("SELECT count(*) FROM memberships WHERE organisation_id = :o AND role = 'owner'"), {"o": a["org_id"]}
+        ).scalar()
+    assert owners == 1
+    assert sorted(codes) == [204 if change == "remove" else 200, 409]

@@ -29,7 +29,7 @@ def encode_cursor(sort_value: Any, row_id: Any) -> str:
 def decode_cursor(cursor: str) -> tuple[Any, str]:
     try:
         data = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
-        return data["s"], data["i"]
+        return data["s"], str(data["i"])
     except (ValueError, KeyError, TypeError) as exc:
         raise ApiError(400, "invalid_cursor", "Malformed pagination cursor") from exc
 
@@ -62,7 +62,7 @@ def paginate(
             elif python_type is date:
                 sort_value = date.fromisoformat(raw_sort)
             id_value: Any = UUID(raw_id) if id_col.type.python_type is UUID else int(raw_id)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, OverflowError) as exc:
             raise ApiError(400, "invalid_cursor", "Malformed pagination cursor") from exc
         if descending:
             stmt = stmt.where(or_(sort_expr < sort_value, and_(sort_expr == sort_value, id_col < id_value)))

@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from tenderline.api.deps import CanRead, CanWrite, IdempotencyKeyHeader, TenantContext, run_idempotent
 from tenderline.audit import write_audit
@@ -73,6 +73,7 @@ class SearchOut(SearchIn):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     created_at: datetime
+    match_count: int | None = Field(default=None, description="Notices matched so far; filled on the list only")
 
 
 class SearchPage(BaseModel):
@@ -137,13 +138,21 @@ def create_search(
 
 @router.get("/saved-searches", response_model=SearchPage)
 def list_searches(org_id: uuid.UUID, ctx: CanRead, cursor: str | None = None, limit: int = 50) -> SearchPage:
-    rows, nxt = paginate(ctx.db, select(SavedSearch), SavedSearch.created_at, SavedSearch.id, cursor, limit)
-    return SearchPage(items=[SearchOut.model_validate(r) for r in rows], next_cursor=nxt)
+    stmt = select(SavedSearch).where(SavedSearch.deleted_at.is_(None))
+    rows, nxt = paginate(ctx.db, stmt, SavedSearch.created_at, SavedSearch.id, cursor, limit)
+    counted = ctx.db.execute(
+        select(Match.saved_search_id, func.count())
+        .where(Match.saved_search_id.in_([r.id for r in rows]))
+        .group_by(Match.saved_search_id)
+    )
+    counts = {search_id: int(count) for search_id, count in counted}
+    items = [SearchOut.model_validate(r).model_copy(update={"match_count": counts.get(r.id, 0)}) for r in rows]
+    return SearchPage(items=items, next_cursor=nxt)
 
 
 def _get_search(ctx: TenantContext, search_id: uuid.UUID) -> SavedSearch:
     s = ctx.db.get(SavedSearch, search_id)
-    if s is None:
+    if s is None or s.deleted_at is not None:
         raise not_found("Saved search")
     return s
 
@@ -205,8 +214,9 @@ def patch_search(
 def delete_search(org_id: uuid.UUID, search_id: uuid.UUID, ctx: CanWrite) -> None:
     s = _get_search(ctx, search_id)
     if ctx.db.scalars(select(Match.id).where(Match.saved_search_id == s.id)).first():
-        # keep matches (and their audit trail) intact: deactivate instead of deleting
+        # Its matches still point at it, so the row stays, hidden and switched off.
         s.active = False
+        s.deleted_at = datetime.now(UTC)
     else:
         ctx.db.delete(s)
     write_audit(

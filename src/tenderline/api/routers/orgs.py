@@ -4,10 +4,11 @@ import re
 import uuid
 from datetime import datetime
 from typing import Any
+from zoneinfo import available_timezones
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, text
 
 from tenderline.api.deps import ROLES, CanRead, IdempotencyKeyHeader, IsAdmin, UserId, run_idempotent
@@ -41,6 +42,13 @@ class OrgPatch(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=200)
     profile: OrgProfile | None = None
     timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone(cls, v: str | None) -> str | None:
+        if v is not None and v not in available_timezones():
+            raise ValueError("unknown timezone: use an IANA name, e.g. Europe/Dublin")
+        return v
 
 
 class OrgOut(BaseModel):
@@ -181,7 +189,10 @@ def add_member(org_id: uuid.UUID, payload: MemberIn, ctx: IsAdmin, key: Idempote
     _check_role(payload.role)
 
     def run() -> tuple[int, Any]:
-        user = ctx.db.scalars(select(User).where(User.login == payload.login)).first()
+        # GitHub names are not case-sensitive. The newest account is the one that holds the name now.
+        user = ctx.db.scalars(
+            select(User).where(func.lower(User.login) == payload.login.strip().lower()).order_by(User.created_at.desc())
+        ).first()
         if user is None:
             raise not_found("User (they must log in once first)")
         if ctx.db.scalars(select(Membership).where(Membership.user_id == user.id)).first():
@@ -205,6 +216,7 @@ def add_member(org_id: uuid.UUID, payload: MemberIn, ctx: IsAdmin, key: Idempote
 @router.patch("/{org_id}/members/{user_id}", response_model=MemberOut, summary="Change a member's role (owner)")
 def change_role(org_id: uuid.UUID, user_id: uuid.UUID, payload: RolePatch, ctx: IsAdmin) -> MemberOut:
     _check_role(payload.role)
+    _lock_organisation(ctx)
     m = ctx.db.scalars(select(Membership).where(Membership.user_id == user_id)).first()
     if m is None:
         raise not_found("Member")
@@ -230,6 +242,7 @@ def change_role(org_id: uuid.UUID, user_id: uuid.UUID, payload: RolePatch, ctx: 
 
 @router.delete("/{org_id}/members/{user_id}", status_code=204, summary="Remove a member (owner)")
 def remove_member(org_id: uuid.UUID, user_id: uuid.UUID, ctx: IsAdmin) -> None:
+    _lock_organisation(ctx)
     m = ctx.db.scalars(select(Membership).where(Membership.user_id == user_id)).first()
     if m is None:
         raise not_found("Member")
@@ -246,6 +259,12 @@ def remove_member(org_id: uuid.UUID, user_id: uuid.UUID, ctx: IsAdmin) -> None:
         entity_id=user_id,
         before={"role": m.role},
     )
+
+
+def _lock_organisation(ctx: Any) -> None:
+    """One membership change at a time per organisation. Without this, two owners who remove or demote each
+    other at the same moment both count two owners, and the organisation ends up with none."""
+    ctx.db.execute(select(Organisation.id).where(Organisation.id == ctx.org_id).with_for_update())
 
 
 def _owner_count(ctx: Any) -> int:

@@ -136,11 +136,16 @@ def _mark_matches_qualified(db: Any, notice_id: uuid.UUID, version: int) -> None
     )
 
 
-def qualify_match(org_id: uuid.UUID, match_id: uuid.UUID, providers: list[LlmProvider] | None = None) -> dict[str, Any]:
+def qualify_match(
+    org_id: uuid.UUID, match_id: uuid.UUID, providers: list[LlmProvider] | None = None, *, refresh: bool = False
+) -> dict[str, Any]:
     """Qualify the notice behind a match. Safe to re-run and safe to run concurrently.
 
     The LLM result is cached per notice version, and a unique index allows only one pending proposal of each
     action per notice version, so a second saved search or a second worker adds nothing.
+
+    `refresh` is for a person asking again: when the company profile has changed since, the notice is assessed
+    afresh and the new suggestions replace the undecided ones. What someone already decided is left alone.
     """
     settings = get_settings()
     chain = providers if providers is not None else build_providers(settings)
@@ -157,12 +162,16 @@ def qualify_match(org_id: uuid.UUID, match_id: uuid.UUID, providers: list[LlmPro
             for user_id, role in db.execute(select(Membership.user_id, Membership.role))
             if role in REVIEWER_ROLES
         ]
+        cache_key = _cache_key(org_id, notice_id, version, profile, settings.prompt_version)
+        same_question = db.scalars(
+            select(LlmCall.id).where(LlmCall.cache_key == cache_key, LlmCall.status == "ok")
+        ).first()
         already_qualified = db.scalars(
             select(AgentProposal.id).where(
                 AgentProposal.notice_id == notice_id, AgentProposal.notice_version == version
             )
         ).first()
-        if already_qualified:
+        if already_qualified and (same_question or not refresh):
             _mark_matches_qualified(db, notice_id, version)
             return {"status": "already_qualified"}
     reviewers = reviewer_labels(reviewer_ids)
@@ -185,8 +194,6 @@ def qualify_match(org_id: uuid.UUID, match_id: uuid.UUID, providers: list[LlmPro
         "match_reasons": match_reasons,
         "reviewers": [{"label": label} for label in reviewers],
     }
-    cache_key = _cache_key(org_id, notice_id, version, profile, settings.prompt_version)
-
     output: QualificationOutput | None = None
     llm_call_id: uuid.UUID | None = None
     cached = False
@@ -216,7 +223,10 @@ def qualify_match(org_id: uuid.UUID, match_id: uuid.UUID, providers: list[LlmPro
 
     created: list[str] = []
     with tenant_session(org_id) as db:
+        decided = _replace_undecided(db, org_id, notice_id, version, actor_id) if refresh else set()
         for action in actions:
+            if action.type in decided:
+                continue
             proposal_id = db.execute(
                 pg_insert(AgentProposal)
                 .values(
@@ -274,6 +284,30 @@ def qualify_match(org_id: uuid.UUID, match_id: uuid.UUID, providers: list[LlmPro
         "reasons": output.reasons,
         "risks": risks,
     }
+
+
+def _replace_undecided(db: Any, org_id: uuid.UUID, notice_id: uuid.UUID, version: int, actor_id: str) -> set[str]:
+    """Withdraw the undecided suggestions for a notice version. Returns the action types a person has decided."""
+    earlier = db.scalars(
+        select(AgentProposal)
+        .where(AgentProposal.notice_id == notice_id, AgentProposal.notice_version == version)
+        .with_for_update()
+    ).all()
+    for proposal in earlier:
+        if proposal.status == "pending":
+            proposal.status = "cancelled"
+            write_audit(
+                db,
+                org_id,
+                actor_type="agent",
+                actor_id=actor_id,
+                action="proposal.cancelled",
+                entity_type="agent_proposal",
+                entity_id=proposal.id,
+                before={"status": "pending"},
+                after={"status": "cancelled", "reason": "assessed again"},
+            )
+    return {p.action_type for p in earlier if p.decided_at is not None}
 
 
 def _ask_providers(

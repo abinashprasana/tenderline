@@ -157,8 +157,14 @@ def test_matching_is_idempotent_and_refreshes_on_new_version(client, make_org):
     a = make_org()
     mk_search(client, a["org_id"], a["user_id"], "k-a-0000002", keywords=["cloud"])
     nid, raw = open_notice()
-    assert len(match_notice(nid)) == 1
-    assert match_notice(nid) == []  # nothing new on a re-run
+    first = match_notice(nid)
+    assert len(first) == 1
+    assert match_notice(nid) == first  # still waiting to be assessed, so an interrupted run gets it back
+    with owner_session() as s:
+        created = text("SELECT count(*) FROM audit_log WHERE action='match.created' AND organisation_id=:o")
+        assert s.execute(created, {"o": a["org_id"]}).scalar() == 1
+        s.execute(text("UPDATE matches SET qualified_at = now()"))
+    assert match_notice(nid) == []  # assessed: nothing left to do
     changed = copy.deepcopy(raw)
     changed["estimated-value-lot"] = ["900000"]
     with public_session() as db:

@@ -139,9 +139,17 @@ def test_ingest_batch_moves_cursor_atomically_and_reports_events(clean_notices):
     raws = ted("cn_recent_page1.json")
     events = N.ingest_batch(run_id, raws, "tok-2", 1, "q")
     assert [e["action"] for e in events] == ["new", "new"]
+    # Whoever takes over from here gets the same events, and only for the page that was stored.
+    stored = N.stored_page(run_id, 1)
+    assert stored and stored["events"] == events and stored["count"] == 2
+    assert N.stored_page(run_id, 2) is None
     assert N.ingest_batch(run_id, raws, "tok-2", 1, "q") == []  # replaying a page is harmless
     resume = N.last_cursor("ted")
-    assert resume and resume["cursor"] == {"token": "tok-2", "page": 1, "query": "q"}
+    assert resume and {k: resume["cursor"][k] for k in ("token", "page", "query")} == {
+        "token": "tok-2",
+        "page": 1,
+        "query": "q",
+    }
     with owner_session() as s:
         seen, new = s.execute(text("SELECT notices_seen, notices_new FROM ingestion_runs")).one()
     assert (seen, new) == (4, 2)

@@ -753,8 +753,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Words; each must appear in the title or summary",
               "title": "Q"
-            }
+            },
+            "description": "Words; each must appear in the title or summary"
           },
           {
             "name": "cpv",
@@ -2569,6 +2571,7 @@
           "deadlines"
         ],
         "summary": "Upcoming deadlines and reminders across opportunities",
+        "description": "Soonest first, at most 500, for tenders that are still open. Each one names its tender. `include_fired` adds the past ones and those of closed tenders.",
         "operationId": "upcoming_v1_organisations__org_id__deadlines_get",
         "security": [
           {
@@ -2615,7 +2618,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/DeadlineOut"
+                    "$ref": "#/components/schemas/UpcomingDeadlineOut"
                   },
                   "title": "Response Upcoming V1 Organisations  Org Id  Deadlines Get"
                 }
@@ -3339,6 +3342,17 @@
               }
             ],
             "title": "Trace Id"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
           }
         },
         "type": "object",
@@ -4987,6 +5001,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "match_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Count",
+            "description": "Notices matched so far; filled on the list only"
           }
         },
         "type": "object",
@@ -5194,6 +5220,90 @@
           "login"
         ],
         "title": "TokenOut"
+      },
+      "UpcomingDeadlineOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "opportunity_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Opportunity Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Due At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "fired_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fired At"
+          },
+          "opportunity_title": {
+            "type": "string",
+            "title": "Opportunity Title"
+          },
+          "opportunity_status": {
+            "type": "string",
+            "title": "Opportunity Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "opportunity_id",
+          "kind",
+          "due_at",
+          "note",
+          "source",
+          "proposal_id",
+          "fired_at",
+          "opportunity_title",
+          "opportunity_status"
+        ],
+        "title": "UpcomingDeadlineOut"
       },
       "ValidationError": {
         "properties": {

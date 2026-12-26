@@ -29,13 +29,19 @@ def application_version() -> str:
 
 def dbos_config() -> DBOSConfig:
     settings = get_settings()
-    return {
+    config: DBOSConfig = {
         "name": "tenderline",
         "system_database_url": settings.dbos_system_database_url,
         "application_version": application_version(),
         "log_level": settings.log_level,
         "enable_otlp": False,  # traces are exported by our own OpenTelemetry setup
     }
+    # Both are only set when asked for, so the default configuration is unchanged.
+    if not settings.dbos_use_listen_notify:
+        config["use_listen_notify"] = False
+    if settings.dbos_sys_db_pool_size is not None:
+        config["sys_db_pool_size"] = settings.dbos_sys_db_pool_size
+    return config
 
 
 def is_running() -> bool:
@@ -66,6 +72,7 @@ def start_runtime() -> bool:
                         "schedule": settings.ingest_cron,
                         "context": "ted",
                         "queue_name": QUEUE_INGEST,
+                        "automatic_backfill": True,  # a collection missed while the app was down runs at start
                     },
                     {
                         "schedule_name": "approval-reconciler",
@@ -78,6 +85,18 @@ def start_runtime() -> bool:
                         "workflow_fn": maintenance.restart_orphaned_opportunity_workflows,
                         "schedule": "*/10 * * * *",
                         "context": "opportunities",
+                    },
+                    {
+                        "schedule_name": "stranded-work",
+                        "workflow_fn": maintenance.adopt_stranded_work,
+                        "schedule": "*/5 * * * *",
+                        "context": "deploys",
+                    },
+                    {
+                        "schedule_name": "missed-assessments",
+                        "workflow_fn": maintenance.retry_missed_assessments,
+                        "schedule": "15 * * * *",
+                        "context": "assessments",
                     },
                     {
                         "schedule_name": "daily-cleanup",
@@ -136,7 +155,9 @@ def enqueue_qualify(org_id: uuid.UUID, match_id: uuid.UUID, idempotency_key: str
 
     workflow_id = f"qualify-{org_id}-{match_id}-{idempotency_key}"[:200]
     with SetWorkflowID(workflow_id):
-        DBOS.enqueue_workflow(QUEUE_QUALIFY, qualify_workflow, str(org_id), str(match_id), current_traceparent())
+        DBOS.enqueue_workflow(
+            QUEUE_QUALIFY, qualify_workflow, str(org_id), str(match_id), current_traceparent(), False, True
+        )
     return workflow_id
 
 

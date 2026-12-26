@@ -18,10 +18,11 @@ from tenderline.models import Deadline, Opportunity
 from tenderline.observability import continue_trace, tracer
 from tenderline.opportunities import CLOSED
 from tenderline.workflows.queues import EVENTS_TOPIC, wake_opportunity_workflow
+from tenderline.workflows.steps import db_step
 
 
 # ---------------------------------------------------------------- approved proposal
-@DBOS.step()
+@db_step()
 def run_approved_proposal(org_id: str, proposal_id: str, traceparent: str | None = None) -> dict[str, Any]:
     with continue_trace(traceparent, "workflow.execute_proposal", {"tenderline.proposal_id": proposal_id}):
         outcome = run_proposal(uuid.UUID(org_id), uuid.UUID(proposal_id))
@@ -29,7 +30,7 @@ def run_approved_proposal(org_id: str, proposal_id: str, traceparent: str | None
     return outcome
 
 
-@DBOS.step()
+@db_step()
 def workflow_id_of(org_id: str, opportunity_id: str) -> str:
     with tenant_session(org_id) as db:
         workflow_id = db.scalar(select(Opportunity.workflow_id).where(Opportunity.id == uuid.UUID(opportunity_id)))
@@ -50,7 +51,7 @@ def execute_proposal_workflow(org_id: str, proposal_id: str, traceparent: str | 
 
 
 # ---------------------------------------------------------------- opportunity
-@DBOS.step()
+@db_step()
 def read_opportunity_state(org_id: str, opportunity_id: str) -> dict[str, Any]:
     """Is the opportunity still open, and how long until its next unfired reminder or deadline?"""
     longest_wait = get_settings().opportunity_max_wait_seconds
@@ -68,18 +69,18 @@ def read_opportunity_state(org_id: str, opportunity_id: str) -> dict[str, Any]:
     return {"closed": False, "wait": float(max(0.0, min(wait, longest_wait)))}
 
 
-@DBOS.step()
+@db_step()
 def note_signal(org_id: str, opportunity_id: str, signal: dict[str, Any]) -> None:
     """Record the one signal that carries data. The others only exist to wake the workflow early."""
     if signal.get("type") != "proposal_executed":
         return
     with tenant_session(org_id) as db:
-        opportunity = db.get(Opportunity, uuid.UUID(opportunity_id))
+        opportunity = db.get(Opportunity, uuid.UUID(opportunity_id), with_for_update=True)
         if opportunity is not None:
             opportunity.flags = {**opportunity.flags, "last_proposal_executed": signal.get("proposal_id")}
 
 
-@DBOS.step()
+@db_step()
 def fire_due_deadlines(org_id: str, opportunity_id: str) -> list[str]:
     """Mark every due reminder and deadline as fired and write an audit entry for each.
 

@@ -39,6 +39,17 @@ class LlmProvider(Protocol):
     def complete(self, system: str, user: str) -> LlmResult: ...
 
 
+# What a well-formed HTTP reply with an unexpected body can raise while it is taken apart.
+_BAD_REPLY = (httpx.HTTPError, KeyError, IndexError, TypeError, AttributeError, ValueError)
+
+
+def _text(content: Any) -> str:
+    """The model's answer. A refusal or a filtered reply can carry null here instead of text."""
+    if not isinstance(content, str):
+        raise ValueError(f"no text in the reply (got {type(content).__name__})")
+    return content
+
+
 def _timed(fn: Any) -> tuple[Any, int]:
     start = time.monotonic()
     out = fn()
@@ -83,14 +94,14 @@ class OpenAICompatProvider:
             data = resp.json()
             usage = data.get("usage") or {}
             return LlmResult(
-                data["choices"][0]["message"]["content"],
+                _text(data["choices"][0]["message"]["content"]),
                 int(usage.get("prompt_tokens", 0)),
                 int(usage.get("completion_tokens", 0)),
                 self.name,
                 self.model,
                 ms,
             )
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+        except _BAD_REPLY as exc:
             raise ProviderError(f"{self.name}: {type(exc).__name__}: {exc}") from exc
 
 
@@ -124,7 +135,7 @@ class GeminiProvider:
                 self.model,
                 ms,
             )
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+        except _BAD_REPLY as exc:
             raise ProviderError(f"gemini: {type(exc).__name__}: {exc}") from exc
 
 
@@ -146,14 +157,14 @@ class OllamaProvider:
             resp.raise_for_status()
             data = resp.json()
             return LlmResult(
-                data["message"]["content"],
+                _text(data["message"]["content"]),
                 int(data.get("prompt_eval_count", 0)),
                 int(data.get("eval_count", 0)),
                 self.name,
                 self.model,
                 ms,
             )
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
+        except _BAD_REPLY as exc:
             raise ProviderError(f"ollama: {type(exc).__name__}: {exc}") from exc
 
 

@@ -131,6 +131,19 @@ def test_approve_executes_the_action_and_audits_it(env):
     assert actor == "human"
 
 
+def test_audit_entries_say_which_notice_they_are_about(env):
+    client, a, *_ = env
+    page = client.get(f"{org_url(a)}/audit-log?limit=200", headers=auth_headers(a["user_id"])).json()["items"]
+    proposals = client.get(f"{org_url(a)}/agent-proposals", headers=auth_headers(a["user_id"])).json()["items"]
+    titles = {p["id"]: p["notice_title"] for p in proposals}
+    created = [entry for entry in page if entry["action"] == "proposal.created"]
+    assert created and all(entry["subject"] == titles[entry["entity_id"]] for entry in created)
+    assessed = [entry for entry in page if entry["action"] == "match.qualified"]
+    assert assessed and all(entry["subject"] in titles.values() for entry in assessed)
+    # Entries with nothing to name say so instead of failing.
+    assert all(entry["subject"] is None for entry in page if entry["entity_type"] == "organisation")
+
+
 def test_approved_reminders_create_deadlines_and_show_in_upcoming(env):
     client, a, *_ = env
     p = by_type(client, a, "add_deadline_reminders")

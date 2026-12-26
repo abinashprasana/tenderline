@@ -27,7 +27,7 @@ LICENCE: dict[str, Any] = {
         "source": "https://ted.europa.eu",
         "terms": "https://ted.europa.eu/en/legal-notice",
         "attribution": "Contains procurement notice data from TED (https://ted.europa.eu), (c) European Union. "
-        "Reuse is subject to the TED legal notice linked in `terms`.",
+        "Reuse is subject to the TED legal notice.",
     },
     "etenders": {
         "name": "Contract Notices Published on eTenders",
@@ -136,6 +136,10 @@ def create_app() -> FastAPI:
     from tenderline.api.routers import register_routers
 
     register_routers(app)
+    if web_dir := get_settings().serve_web_dir:  # off by default; Caddy serves the web app in the compose stacks
+        from tenderline.api.webapp import mount_web
+
+        mount_web(app, web_dir)
     return app
 
 

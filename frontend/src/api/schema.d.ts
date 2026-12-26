@@ -503,7 +503,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Upcoming deadlines and reminders across opportunities */
+        /**
+         * Upcoming deadlines and reminders across opportunities
+         * @description Soonest first, at most 500, for tenders that are still open. Each one names its tender. `include_fired` adds the past ones and those of closed tenders.
+         */
         get: operations["upcoming_v1_organisations__org_id__deadlines_get"];
         put?: never;
         post?: never;
@@ -705,6 +708,8 @@ export interface components {
             } | null;
             /** Trace Id */
             trace_id: string | null;
+            /** Subject */
+            subject?: string | null;
         };
         /** AuditPage */
         AuditPage: {
@@ -1284,6 +1289,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Match Count
+             * @description Notices matched so far; filled on the list only
+             */
+            match_count?: number | null;
         };
         /** SearchPage */
         SearchPage: {
@@ -1355,6 +1365,38 @@ export interface components {
             user_id: string;
             /** Login */
             login: string;
+        };
+        /** UpcomingDeadlineOut */
+        UpcomingDeadlineOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Opportunity Id
+             * Format: uuid
+             */
+            opportunity_id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            /** Note */
+            note: string | null;
+            /** Source */
+            source: string;
+            /** Proposal Id */
+            proposal_id: string | null;
+            /** Fired At */
+            fired_at: string | null;
+            /** Opportunity Title */
+            opportunity_title: string;
+            /** Opportunity Status */
+            opportunity_status: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -1851,6 +1893,7 @@ export interface operations {
                 limit?: number;
                 /** @description created and published: newest first; deadline: soonest first. A cursor only works with the sort it came from. */
                 sort?: "created" | "published" | "deadline";
+                /** @description Words; each must appear in the title or summary */
                 q?: string | null;
                 /** @description CPV code or prefix, e.g. 72 or 72200000 */
                 cpv?: string | null;
@@ -2634,7 +2677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeadlineOut"][];
+                    "application/json": components["schemas"]["UpcomingDeadlineOut"][];
                 };
             };
             /** @description Validation Error */
