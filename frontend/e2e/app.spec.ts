@@ -127,6 +127,7 @@ test("decide: approve all, edit then approve, not for us, and a decision made el
   await expect(card).toBeVisible();
   await api(request, account).post(`/agent-proposals/${target.id}/reject`, { reason: "Decided by a colleague" });
   await card.getByRole("button", { name: "Approve", exact: true }).click();
+  // The message shows on the card and as a notification; either will do.
   await expect(page.getByText("Someone has already decided this proposal").first()).toBeVisible();
   const after = await (await api(request, account).get(`/agent-proposals/${target.id}`)).json();
   expect(after.status).toBe("rejected");

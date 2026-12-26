@@ -45,7 +45,7 @@ The backend was built API-first with no frontend. Bid managers now need a screen
 ## Verification
 - Vitest: the fetch wrapper (token, 429 retry with the same key and body, 401, 204, network errors), error text, formatting of decimal strings, payload validation against the exported schemas, role gating, safe return paths, the greeting by hour, the next-best-action rules, since-last-visit counts, and the calendar file.
 - Playwright against the running stack: the guided setup through to the first decision, page introductions that stay dismissed, the getting-started list, approve all, edit then approve, not for us, a suggestion someone else already decided (409), allowed and refused pipeline moves, the calendar download, a watchlist made from notice filters, the audit trail, axe (WCAG 2.1 AA, no serious or critical findings) on every screen in both themes, the bottom bar at phone width, reduced motion and reduced transparency.
-- Budget on the production build (`e2e/performance.spec.ts`): LCP under 2.5 s, CLS under 0.1, initial JavaScript under 250 KB compressed. Measured locally: LCP 0.7 to 1.1 s, CLS 0, 241 KB.
+- Budget on the production build (`e2e/performance.spec.ts`): LCP under 2.5 s, CLS under 0.1, initial JavaScript under 250 KB compressed. Measured locally: LCP 0.5 to 1.3 s, CLS under 0.02, 232 KB.
 
 ## Consequences
 One extra image (`tenderline-web`) and one more service in each compose file. The landing page's product screenshot is a real capture (`CAPTURE=1 npx playwright test capture`); it must be recaptured when the approvals screen changes.
