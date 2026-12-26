@@ -14,19 +14,11 @@ function persist(key: string, value: string | null) {
   }
 }
 
+/** Switches at once: a view transition would freeze the page, and drop clicks, until its fade ends. */
 export function setTheme(theme: Theme): void {
-  const apply = () => {
-    root().dataset.theme = theme;
-    persist("tenderline.theme", theme);
-    listeners.forEach((listener) => listener());
-  };
-  // Cross-fade the whole page when the browser supports view transitions and motion is welcome.
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce || !("startViewTransition" in document)) return apply();
-  // A skipped transition still runs `apply`; it only rejects the animation promises, which we ignore.
-  const transition = document.startViewTransition(apply);
-  transition.ready.catch(() => {});
-  transition.finished.catch(() => {});
+  root().dataset.theme = theme;
+  persist("tenderline.theme", theme);
+  listeners.forEach((listener) => listener());
 }
 
 export function setReducedTransparency(on: boolean): void {
