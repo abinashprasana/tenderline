@@ -16,7 +16,7 @@
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-traced-F5A800?style=for-the-badge&logo=opentelemetry&logoColor=black)](https://opentelemetry.io)
 [![Docker](https://img.shields.io/badge/Docker-arm64%20%2B%20amd64-2496ED?style=for-the-badge&logo=docker&logoColor=white)](docker-compose.yml)
 <br/>
-[![Tests](https://img.shields.io/badge/tests-191%20backend%20%C2%B7%2047%20unit%20%C2%B7%2013%20E2E-2ea44f?style=for-the-badge)](tests/)
+[![Tests](https://img.shields.io/badge/tests-272%20backend%20%C2%B7%2071%20unit%20%C2%B7%2013%20E2E-2ea44f?style=for-the-badge)](tests/)
 [![Accessibility](https://img.shields.io/badge/axe-WCAG%202.1%20AA-8A2BE2?style=for-the-badge)](frontend/e2e/app.spec.ts)
 
 <br/>
@@ -43,7 +43,7 @@ Then it stops. **Nothing the assistant suggests runs until a person approves it.
 
 <div align="center">
 
-<a href="demo/tenderline-walkthrough.mp4"><img src="demo/walkthrough-poster.jpg" alt="The To decide screen from the Tenderline walkthrough video" width="820"/></a>
+<a href="demo/tenderline-walkthrough.mp4"><img src="demo/walkthrough-poster.jpg" alt="The Today screen from the Tenderline walkthrough video: a desk by lamplight with the next step on it" width="820"/></a>
 
 **[▶ Watch the 4-minute walkthrough](demo/tenderline-walkthrough.mp4)** (1080p, no sound needed)
 
@@ -59,7 +59,7 @@ A new company sets itself up and gets its first assessed tenders in about a minu
 
 | 🔌 API operations | 🧪 Backend tests | 🧩 Frontend unit tests | 🎭 End-to-end tests | 🏷️ CPV labels | 📐 ADRs |
 |:---:|:---:|:---:|:---:|:---:|:---:|
-| **46** | **191** | **47** | **13** | **9,454** | **6** |
+| **46** | **272** | **71** | **13** | **9,454** | **6** |
 
 | 🚀 Landing page LCP | 📦 Initial JavaScript | 📏 Layout shift | ♿ Accessibility | 📈 k6 p95 read / write |
 |:---:|:---:|:---:|:---:|:---:|
@@ -111,7 +111,7 @@ flowchart LR
     APP -. "traces · metrics · logs" .-> OTEL
 ```
 
-DBOS keeps workflow state in a second database on the same Postgres instance (`tenderline_dbos`), so an approved action or a deadline timer resumes exactly where it stopped after a crash or a deploy. Three small schedules keep things honest: one restarts approved actions whose start was lost to a crash, one gives every open opportunity a live workflow after a deploy, and one deletes old workflow records.
+DBOS keeps workflow state in a second database on the same Postgres instance (`tenderline_dbos`), so an approved action or a deadline timer resumes exactly where it stopped after a crash or a deploy. Five small schedules keep things honest: one runs approved actions that a crash or an error stopped, one gives every open opportunity a live workflow after a deploy, one takes over queued work left behind by a deploy, one asks the assistant again about notices it could not assess, and one deletes old workflow records.
 
 ### 📈 A tender's life in the pipeline
 
@@ -137,7 +137,7 @@ A Vite + React 19 single-page app in `frontend/`, served by Caddy on the same or
 | 📜 **Audit log** | Every suggestion and decision, searchable, with before-and-after diffs and trace ids. |
 | 📡 **Data sources** | When TED and eTenders were last collected, and when the next run is due. |
 | ⚙️ **Settings** | Company profile with a completeness meter, members and roles, theme, transparency and guide preferences. |
-| 🦉 **Wren, the guide** | An owl in the corner (press `w`) that explains the screen you are on and, when you type what you want to do, flies to the right control. It stays still unless you ask for help. 3D on desktop, a flat version on phones and under reduced motion. |
+| 🦉 **Wren, the guide** | An owl in the corner (press `w`) that explains the screen you are on and, when you type what you want to do, flies to the right control. It stays still unless you ask for help, and never flies on phones or under reduced motion. |
 
 New users get a three-step setup (company → what to watch for → a live view of the first tenders arriving) that ends on their first real decision. Help appears in place: each screen introduces itself once, the `?` button brings it back, and terms like *fit* and *CPV* explain themselves on hover. There is no pop-up tour.
 
@@ -198,8 +198,8 @@ Buyer text reaches the model as quoted data, never as instructions, and anything
 
 | Layer | What it proves | Count |
 |:--|:--|--:|
-| 🐍 **Backend** (pytest, real Postgres) | Tenant isolation at SQL and API level, approvals, idempotency, notice versions and corrigenda, OAuth, rate limits, tracing, and crash recovery with real killed workers | **191** |
-| 🧩 **Frontend unit** (Vitest) | The fetch wrapper (429 retry with the same key, 401, 204), error text, money formatting, payload validation, roles, next-best-action rules, the calendar file, suggestion paging, guide tasks and Wren's flight paths | **47** |
+| 🐍 **Backend** (pytest, real Postgres) | Tenant isolation at SQL and API level, approvals, idempotency, notice versions and corrigenda, OAuth, rate limits, tracing, and crash recovery with real killed workers | **272** |
+| 🧩 **Frontend unit** (Vitest) | The fetch wrapper (429 retry with the same key, 401, 204), error text, money formatting, payload validation, roles, next-best-action rules, the calendar file, suggestion paging, guide tasks and Wren's flight paths | **71** |
 | 🎭 **End to end** (Playwright) | Guided setup to first decision, approve all, edit then approve, reject, a decision made elsewhere (409), pipeline moves, calendar download, watchlist from filters, the guide and Wren, phone width, reduced motion and transparency, the landing page budget | **13** |
 | ♿ **Accessibility** (axe-core) | WCAG 2.1 AA on every screen, dark and light, with zero serious or critical findings | all screens |
 | 📊 **Load** (k6) | Read and write scenarios against seeded data, with p95 and error-rate thresholds | 2 scenarios |
@@ -319,7 +319,7 @@ The accounts, keys and exact variable names are in **[SETUP.md](SETUP.md)**. Bac
 
 **🤖 The assistant's quality is not yet measured.** `data/eval/sample_labelled.jsonl` is a synthetic set with hand-written labels, there to exercise the evaluation command. Judging a real model needs notices labelled by real bid managers.
 
-**📄 Lists are capped.** To decide loads up to 2,000 suggestions; Matched notices and Pipeline load the 200 most recent. That suits a small company, but a very broad watchlist would be cut off.
+**📄 Lists are capped.** To decide and Pipeline load up to 2,000 entries; Matched notices loads the 200 most recent. That suits a small company, but a very broad watchlist would be cut off.
 
 **🔑 The session token lives in session storage.** A strict Content-Security-Policy is what protects it. Cookie sessions with CSRF protection would be the upgrade for a large public deployment ([ADR 0006](docs/adr/0006-web-app.md)).
 
