@@ -20,6 +20,13 @@ test("landing page loads, shows a decision step by step, credits its sources and
   await expect(page.getByRole("heading", { name: "TED - Tenders Electronic Daily" })).toBeVisible();
   await expect(page.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
 
+  // Switching theme never swallows the next click: two quick clicks end where they started.
+  const toggle = page.getByRole("button", { name: /^Switch to (light|dark) theme$/ });
+  const label = (await toggle.getAttribute("aria-label"))!;
+  const spot = (await toggle.boundingBox())!;
+  for (let i = 0; i < 2; i++) await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await expect(toggle).toHaveAttribute("aria-label", label);
+
   // The example walk-through is clearly marked and ends in a recorded decision.
   await expect(page.getByText("Example, not a real notice")).toBeVisible();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
