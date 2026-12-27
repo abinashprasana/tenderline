@@ -5,7 +5,7 @@ import { Ago } from "@/components/deadline-chip";
 import { Badge, STATUS_TONE } from "@/components/ui/badge";
 import { PostSack } from "@/components/illustrations";
 import { EmptyState, ErrorState, PageHeader, SkeletonRows } from "@/components/ui/states";
-import { date, dateTime, number } from "@/lib/format";
+import { date, dateTime, describeCron, number } from "@/lib/format";
 import { plural, RUN_STATUS, SCREEN } from "@/lib/labels";
 
 function duration(run: Run): string {
@@ -32,14 +32,6 @@ function Sparkline({ runs }: { runs: Run[] }) {
       ))}
     </div>
   );
-}
-
-/** "0 6 * * *" -> "every day at 06:00 UTC". Other schedules are shown as written. */
-function describeCron(cron: string | undefined): string | null {
-  if (!cron) return null;
-  const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(cron.trim());
-  if (daily) return `every day at ${daily[2]!.padStart(2, "0")}:${daily[1]!.padStart(2, "0")} UTC`;
-  return `on the schedule “${cron}” (UTC)`;
 }
 
 export function Ingestion() {

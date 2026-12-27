@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { setTheme, useTheme } from "@/lib/theme";
 import { useTitle } from "@/lib/title";
 
+import DATA_SOURCES from "./data-sources.json";
 import { YourDesk } from "./desk";
 import { SortThePile } from "./sort";
 
@@ -47,7 +48,7 @@ export function Landing() {
         <Limits />
         <Screenshot theme={theme} />
         <Morning {...start} />
-        <Sources metadata={metadata.data} />
+        <Sources data={metadata.data?.data_sources ?? DATA_SOURCES} />
       </main>
 
       <footer className="border-t border-hairline">
@@ -237,9 +238,10 @@ interface SourceInfo {
   attribution?: string;
 }
 
-function Sources({ metadata }: { metadata: { data_sources: Record<string, unknown>; disclaimer: string } | undefined }) {
-  const entries = Object.entries(metadata?.data_sources ?? {}).filter(([, v]) => v && typeof v === "object") as [string, SourceInfo][];
-  const policy = metadata?.data_sources?.free_text_policy;
+/** The page ships its own copy of the credits (a unit test keeps it equal to the API's), so they never wait for the server. */
+function Sources({ data }: { data: Record<string, unknown> }) {
+  const entries = Object.entries(data).filter(([, v]) => v && typeof v === "object") as [string, SourceInfo][];
+  const policy = data.free_text_policy;
   return (
     <section className="mx-auto max-w-6xl px-4 py-20 sm:px-6" aria-labelledby="sources-title">
       <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">

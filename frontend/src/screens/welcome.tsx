@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { describeError, fieldErrors } from "@/api/errors";
-import { useCreateOrg, useCreateSearch, useMatches, useSummary } from "@/api/hooks";
+import { useCreateOrg, useCreateSearch, useMatches, useNothingCollected, useSummary } from "@/api/hooks";
 import { CpvPicker } from "@/components/cpv-picker";
 import { Logo } from "@/components/logo";
 import { OfficeBackdrop } from "@/components/scene";
@@ -248,6 +248,7 @@ function FindingStep({ orgId, onBack }: { orgId: string; onBack: () => void }) {
   const matched = matches.data?.items.length ?? 0;
   const assessed = matches.data?.items.filter((m) => m.qualified_at).length ?? 0;
   const ready = summary.data?.notices_awaiting_decision ?? 0;
+  const nothingCollected = useNothingCollected();
   const nothingFound = matched === 0 && now - startedAt > 45_000;
   const stage = ready > 0 ? 3 : matched > 0 ? 2 : 1;
 
@@ -276,7 +277,7 @@ function FindingStep({ orgId, onBack }: { orgId: string; onBack: () => void }) {
   return (
     <div className="flex flex-col gap-5" aria-live="polite">
       <Heading title={ready > 0 ? "Your first tenders are ready" : "Finding your tenders"}>
-        {ready > 0 ? "More will keep arriving in the background while you look at the first ones." : "This usually takes under a minute."}
+        {ready > 0 ? "More will keep arriving in the background while you look at the first ones." : nothingCollected ? "Your watchlist is saved, and checks every new notice from here on." : "This usually takes under a minute."}
       </Heading>
       <ol className="relative flex flex-col gap-4">
         <span className="absolute top-4 bottom-4 left-[15px] w-px bg-hairline-strong" aria-hidden />
@@ -290,7 +291,7 @@ function FindingStep({ orgId, onBack }: { orgId: string; onBack: () => void }) {
                 row.state === "waiting" && "border-hairline-strong bg-surface text-muted",
               )}
             >
-              {row.state === "active" && stage < 3 ? <Spinner /> : row.icon}
+              {row.state === "active" && stage < 3 && !nothingCollected ? <Spinner /> : row.icon}
             </span>
             <span className="pt-0.5">
               <span className={cn("block text-sm font-medium", row.state === "waiting" && "text-muted")}>{row.title}</span>
@@ -299,9 +300,9 @@ function FindingStep({ orgId, onBack }: { orgId: string; onBack: () => void }) {
           </li>
         ))}
       </ol>
-      {nothingFound ? (
+      {nothingCollected || nothingFound ? (
         <p role="status" className="rounded-lg border border-soon/30 bg-soon-soft px-3 py-2 text-sm">
-          No open notice matches yet. Add another category, or continue: new notices are checked every day.
+          {nothingCollected ?? "No open notice matches yet. Add another category, or continue: new notices are checked every day."}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-between gap-2">

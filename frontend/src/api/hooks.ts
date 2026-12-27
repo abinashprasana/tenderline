@@ -10,6 +10,8 @@ import {
 } from "@tanstack/react-query";
 import { useRef } from "react";
 
+import { describeCron } from "@/lib/format";
+
 import { api, newIdempotencyKey, unwrap, type Schemas } from "./client";
 
 export type Proposal = Schemas["ProposalOut"];
@@ -383,6 +385,15 @@ export const useRuns = () =>
     queryFn: () => unwrap(api.GET("/v1/ingestion-runs", { params: { query: { limit: 100 } } })),
     refetchInterval: 60_000,
   });
+
+/** On a new database, what to tell people looking at an empty list. Null once anything has been collected. */
+export function useNothingCollected(): string | null {
+  const runs = useRuns();
+  const metadata = useMetadata();
+  if (runs.data?.length !== 0) return null;
+  const schedule = describeCron(metadata.data?.ingest_cron);
+  return `Tenderline has not collected any notices yet. New ones arrive with the next collection${schedule ? `, which runs ${schedule}` : ""}.`;
+}
 
 /* ------------------------------------------------------------------ matches and saved searches */
 export const useMatches = (org: string, params: { saved_search_id?: string }) =>
