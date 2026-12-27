@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { Loading } from "./route-states";
 
 /**
- * Where the real app lives. Set only in the always-on copy of the landing page (render/render.yaml), whose
+ * Where the real app lives. Set only in the always-on copy of the landing page (render/render.yaml, on the render-deploy branch), whose
  * server may be asleep; everywhere else the app and the landing page share one address and this is empty.
  */
 export const APP_URL = import.meta.env.VITE_APP_URL as string | undefined;
