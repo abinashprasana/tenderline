@@ -1,7 +1,8 @@
 # Deploying to Render (free, no card)
 
 One free Render web service runs the API and serves the web app on the same origin, so there is no proxy and no
-CORS. Everything for it is in this folder: `Dockerfile`, `render.yaml`, `entrypoint.py` and `check_db_privileges.py`.
+CORS. A free Render static site, `tenderline-web`, serves the landing page so that it never sleeps. Everything for both is
+in this folder: `Dockerfile`, `render.yaml`, `entrypoint.py` and `check_db_privileges.py`.
 The Oracle setup (`terraform/`, `docker-compose*.yml`, Caddy) is untouched.
 
 ## What changed in the app
@@ -14,12 +15,28 @@ All of it is off by default, so the compose stacks and the tests behave as befor
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | 10, 20 | Connection pool of the app database. `render.yaml` uses 3 and 2. |
 | `DBOS_SYS_DB_POOL_SIZE` | DBOS default | Pool of DBOS's own connections. `render.yaml` uses 5. |
 | `DBOS_USE_LISTEN_NOTIFY` | true | `false` makes DBOS poll instead of using LISTEN/NOTIFY. Only for a pooled database connection. |
+| `VITE_APP_URL` | empty | Set when the web app is built, not when it runs. Every page but the landing page then opens at this address. Only the static site uses it. |
+
+## The landing page that never sleeps
+
+The web service sleeps, and Render shows its own loading page while it wakes, so a first visit used to take up to a minute.
+Share the static site's address, `https://tenderline-web.onrender.com`, not the server's.
+
+- It is the same web app from the same branch, so there is no second copy of the page to maintain. Tests keep its security
+  headers and data credits equal to the server's.
+- It passes two public requests on to the server: `/v1/metadata`, which every visit makes and which wakes the server, and
+  `/healthz`. Nothing else goes through it, so sign-in, sessions and the API stay on the server's own address.
+- **Sign in** waits on Tenderline's own loading screen until `/healthz` answers, then opens the server's address. After 90
+  seconds it goes there anyway.
+- Static sites use none of the free instance hours. They do share the workspace's 5 GB of bandwidth a month.
+- There is no auto-deploy. After a change to the web app, use Manual Deploy on **both** `tenderline` and `tenderline-web`.
+- If the server's address changes, change it in the three places in `render.yaml`: `VITE_APP_URL` and the two rewrites.
 
 ## Limits of the free plan
 
 **Render web service** ([docs](https://render.com/docs/free))
 - Spins down after 15 minutes without a request and takes about a minute to wake. While it sleeps nothing runs, including the daily ingestion.
-- 750 free instance hours per **workspace** per month, shared by every free web service in it. One service awake all month uses about 744, and when the hours run out Render suspends all of the workspace's free services until the next month.
+- 750 free instance hours per **workspace** per month, shared by every free web service in it. Here that includes the API of the Vintage project (`vintage-api`). One service awake all month uses about 744, and when the hours run out Render suspends all of the workspace's free services until the next month.
 - No shell, no persistent disk, 512 MB RAM.
 
 **Render Postgres** (free)
@@ -47,7 +64,7 @@ Anything you set by hand wins. Then `tenderline serve` migrates and starts the A
 
 ## Measured
 
-Run locally with the image from `Dockerfile.render`, `ENV=prod`, a 512 MB limit and a non-superuser database owner.
+Run locally with the image from `render/Dockerfile`, `ENV=prod`, a 512 MB limit and a non-superuser database owner.
 
 | | |
 |:--|:--|
@@ -73,20 +90,54 @@ Postgres 16 lets a role with CREATEROLE create `tenderline_app` but not alter it
 database server. So give each Tenderline database its own server. A second one on the same server fails in migration 0002,
 which finds the role and tries to alter it; the checker shows this as the ALTER ROLE warning.
 
-## Keep it awake (optional)
+## Keeping the server awake
 
-Check first that nothing else free in the workspace needs the hours: a service kept awake all month leaves about 6 of the
-750. Without a ping the service just sleeps and wakes in about a minute for the next visitor, which is fine for a demo.
+This is not set up, and the landing page no longer needs it. Render's [acceptable use policy](https://render.com/acceptable-use)
+forbids getting around usage restrictions. It does not mention pings, but keeping a free service awake on purpose may count,
+and a suspension could affect everything in the workspace. A paid instance is the supported way to stay awake.
 
-`/healthz` is public and does not touch the database. To keep it awake, ping it every 10 minutes from
-[cron-job.org](https://cron-job.org) (free, no card), ideally only in the hours you need:
+If you decide to do it anyway, ping only in working hours. `/healthz` is public and does not touch the database. With
+[cron-job.org](https://cron-job.org) (free, no card):
 
-1. Create a job with the URL `https://<your-service>.onrender.com/healthz`.
-2. Schedule: every 10 minutes. Request method GET. Expected status 200.
+1. Create a job with the URL `https://<your-service>.onrender.com/healthz`, method GET, expected status 200.
+2. Schedule: every 10 minutes, Monday to Friday, 08:00 to 18:50, time zone Europe/Dublin.
 
-This also keeps the 06:00 UTC ingestion on time. If the service sleeps through it, the missed run starts when the service
-next wakes; if several were missed, the first covers the rest. It reads from the last success minus 7 days, so nothing is
-lost, and `tenderline ingest` runs it on demand.
+That is about 250 of the 750 hours in a month. Pinging all month would use about 744 and leave nothing for the other services
+in the workspace. Check the total under Billing, Monthly Included Usage.
+
+## Daily collection
+
+It runs at 06:00 UTC. If the service sleeps through it, the missed run starts when the service next wakes; if several were
+missed, the first covers the rest. It reads from the last success minus 7 days, so nothing is lost.
+
+To collect at once, without the database password:
+
+1. Render dashboard, `tenderline`, Environment, Edit. Add `INGEST_CRON` with a time about 6 minutes ahead, in UTC: `43 23 * * *`
+   means 23:43. Save, rebuild and deploy.
+2. Keep the site open so it stays awake. A week of notices takes under a minute to collect.
+3. Check Data sources in the app. Then delete `INGEST_CRON` and save again, which puts the time back to 06:00.
+
+`tenderline ingest` does the same from your computer, but needs the database's external URL (see step 5 below).
+
+## Before an interview
+
+1. Five minutes before, open https://tenderline-web.onrender.com and choose **Sign in**. That wakes the server.
+2. Sign in and check that To decide and All notices are not empty. If they are, follow "Daily collection" above.
+3. Leave the tab open. The server sleeps again after 15 minutes without a request.
+4. A day or more ahead, check when the database expires: `tenderline-db`, Info.
+
+## Recreate the database
+
+Every 30 days. The current one expires on **25 January 2027**; the date is on the Info page of `tenderline-db`. This erases
+every account, company and decision on the live site, and Render keeps no backup.
+
+1. Render dashboard, `tenderline-db`. Check the name, then Delete Database at the bottom of the page.
+2. Blueprints, `tenderline`, Manual sync. It should offer to create `tenderline-db` and update `DATABASE_URL`, and nothing
+   else. Approve. The keys already in the service are kept.
+3. The sync also deploys the latest commit. Wait until `tenderline` says Live, then open `/readyz`: it should say `ready`.
+4. Sign in and set up a company and a watchlist again.
+5. Notices come back by themselves at the next daily collection. To have them now, follow "Daily collection" above.
+6. Write the new expiry date here.
 
 ## Your steps
 
@@ -98,8 +149,9 @@ lost, and `tenderline ingest` runs it on demand.
    `render/render.yaml`. Enter `GITHUB_CLIENT_ID`
    and `GITHUB_CLIENT_SECRET` when asked. The first build takes several minutes on the free plan.
 3. If the service URL has a suffix (`tenderline-ab12.onrender.com`), use that exact URL in the GitHub OAuth app.
-4. **cron-job.org.** As above.
-5. **First notices.** The ingestion runs at 06:00 UTC. To fill the app now, from your computer, with the database's
+4. **Landing page.** The Blueprint also creates `tenderline-web`. If its name is taken, choose another in `render.yaml`. If the
+   service URL has a suffix, change the server's address there too.
+5. **First notices.** The ingestion runs at 06:00 UTC. To fill the app now, follow "Daily collection" above, or from your computer, with the database's
    external URL (the one starting `postgresql://`, not the internal one):
    `DBOS_SYSTEM_DATABASE_URL=<external database URL> uv run tenderline ingest`.
    CLI commands need that variable set by hand, because only the server process gets the URLs the entrypoint derives.

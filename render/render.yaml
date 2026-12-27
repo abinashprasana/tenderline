@@ -1,4 +1,4 @@
-# Free, no-card Render deployment: one web service (API plus the web app on one origin) and a free Postgres.
+# Free, no-card Render deployment: one web service (API plus the web app on one origin), a free Postgres and an always-on landing page.
 # Create it from the render-deploy branch: Dashboard > New > Blueprint, with Blueprint Path render/render.yaml.
 # Walkthrough and limits: render/README.md.
 # Nothing here is secret. The two values marked sync: false are asked for in the dashboard and never stored in git.
@@ -56,6 +56,48 @@ services:
       # first start: DBOS cannot change it once its tables exist. The Render database does not need it.
       # - key: DBOS_USE_LISTEN_NOTIFY
       #   value: "false"
+
+  # The landing page, always on. Static sites never sleep and use none of the free instance hours. It is the same web
+  # app, built with VITE_APP_URL: every page but the landing page waits for the server above, then opens there.
+  - type: web
+    name: tenderline-web
+    runtime: static
+    buildCommand: cd frontend && npm ci --include=dev --no-audit --no-fund && npm run build
+    staticPublishPath: ./frontend/dist
+    envVars:
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_APP_URL # the web service's address, with no slash at the end
+        value: https://tenderline.onrender.com
+    routes:
+      # The only two requests passed on to the server. Both are public; the first one wakes it.
+      - type: rewrite
+        source: /healthz
+        destination: https://tenderline.onrender.com/healthz
+      - type: rewrite
+        source: /v1/metadata
+        destination: https://tenderline.onrender.com/v1/metadata
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers: # the same as the server sends (tests/unit/test_render_static_site.py compares them)
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
 
 databases:
   - name: tenderline-db

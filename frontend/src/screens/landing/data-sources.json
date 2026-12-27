@@ -1,0 +1,17 @@
+{
+  "ted": {
+    "name": "TED - Tenders Electronic Daily",
+    "publisher": "Publications Office of the European Union",
+    "source": "https://ted.europa.eu",
+    "terms": "https://ted.europa.eu/en/legal-notice",
+    "attribution": "Contains procurement notice data from TED (https://ted.europa.eu), (c) European Union. Reuse is subject to the TED legal notice."
+  },
+  "etenders": {
+    "name": "Contract Notices Published on eTenders",
+    "source": "https://data.gov.ie",
+    "licence": "CC BY 4.0",
+    "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+    "attribution": "Contains Irish public sector information from the dataset 'Contract Notices Published on eTenders' via data.gov.ie, licensed under CC BY 4.0. Check the dataset page for the current publisher credit line."
+  },
+  "free_text_policy": "Buyer free text is not republished; only a short summary field and a link to the source notice are stored in structured form."
+}

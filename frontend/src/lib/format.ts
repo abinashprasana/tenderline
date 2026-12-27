@@ -184,3 +184,11 @@ export const ACTION_LABEL: Record<string, string> = {
   draft_clarification_question: "Draft a clarification question",
   mark_no_bid: "Mark as no bid",
 };
+
+/** "0 6 * * *" -> "every day at 06:00 UTC". Other schedules are shown as written. */
+export function describeCron(cron: string | undefined): string | null {
+  if (!cron) return null;
+  const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(cron.trim());
+  if (daily) return `every day at ${daily[2]!.padStart(2, "0")}:${daily[1]!.padStart(2, "0")} UTC`;
+  return `on the schedule “${cron}” (UTC)`;
+}

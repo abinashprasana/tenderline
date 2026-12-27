@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { useMatches, useProposals, useQualify, useSearches, type Match } from "@/api/hooks";
+import { useMatches, useNothingCollected, useProposals, useQualify, useSearches, type Match } from "@/api/hooks";
 import { useCan, useOrg } from "@/app/org";
 import { useCpvLabel } from "@/components/cpv-picker";
 import { Ago, DeadlineChip } from "@/components/deadline-chip";
@@ -44,6 +44,7 @@ export function Matches() {
   const navigate = useNavigate({ from: "/o/$orgId/matches" });
   const searches = useSearches(org.id);
   const matches = useMatches(org.id, { saved_search_id: search.search });
+  const nothingCollected = useNothingCollected();
   const pending = useProposals(org.id, { status: "pending" });
   const awaiting = new Set((pending.data?.items ?? []).map((p) => p.match_id));
   const names = new Map((searches.data?.items ?? []).map((s) => [s.id, s.name]));
@@ -91,7 +92,7 @@ export function Matches() {
               </Button>
             }
           >
-            New notices are checked against your watchlists as they arrive. A broader category or fewer keywords finds more.
+            {nothingCollected ?? "New notices are checked against your watchlists as they arrive. A broader category or fewer keywords finds more."}
           </EmptyState>
         </div>
       ) : (

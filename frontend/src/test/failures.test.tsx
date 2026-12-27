@@ -162,3 +162,17 @@ describe("approve all", () => {
     expect(await screen.findByText(/Nothing left on your desk/, {}, SOON)).toBeTruthy();
   });
 });
+
+describe("before the first collection, empty lists say when notices will arrive", () => {
+  const soon = /not collected any notices yet.*every day at 06:00 UTC/;
+  const collected = () => ({ body: [{ id: "r1", source: "ted", status: "ok", started_at: inDays(-1), finished_at: inDays(-1), notices_new: 3, notices_seen: 3, notices_updated: 0, notices_skipped: 0 }] });
+
+  it.each(["/notices", "/matches"])("%s", async (path) => {
+    renderApp(path);
+    expect(await screen.findByText(soon, {}, SOON)).toBeTruthy();
+    cleanup();
+    renderApp(path, { "GET /v1/ingestion-runs": collected });
+    expect(await screen.findByText(/No notices collected yet|No matched notices yet/, {}, SOON)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(soon)).toBeNull(), SOON);
+  });
+});

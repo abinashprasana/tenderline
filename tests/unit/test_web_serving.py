@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tenderline.api.app import LICENCE
 from tenderline.api.webapp import CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY, is_api_path, mount_web
 
 REPO = Path(__file__).resolve().parents[2]
@@ -152,3 +154,9 @@ def test_a_changed_file_is_sent_again(web: TestClient, tmp_path: Path) -> None:
     fresh = web.get("/", headers={"If-None-Match": etag})
     assert fresh.status_code == 200
     assert "a newer build" in fresh.text
+
+
+def test_the_landing_page_ships_the_same_data_credits() -> None:
+    """The page shows its own copy until the API answers, so the two must say the same."""
+    shipped = REPO / "frontend" / "src" / "screens" / "landing" / "data-sources.json"
+    assert json.loads(shipped.read_text(encoding="utf-8")) == LICENCE

@@ -4,7 +4,7 @@ import { BellPlus, SlidersHorizontal, X } from "lucide-react";
 import { HoverCard } from "radix-ui";
 import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type FormEvent } from "react";
 
-import { useNotices, type Notice } from "@/api/hooks";
+import { useNothingCollected, useNotices, type Notice } from "@/api/hooks";
 import { useCan, useOrg } from "@/app/org";
 import { NoResults } from "@/components/illustrations";
 import { CpvPicker } from "@/components/cpv-picker";
@@ -30,6 +30,7 @@ export function NoticeExplorer() {
   const { notice: openNotice, ...filters } = search;
   // "Deadline soonest" means upcoming deadlines; closed notices would otherwise fill the top of the list.
   const [today] = useState(() => new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+  const nothingCollected = useNothingCollected();
   const query = useNotices(filters.sort === "deadline" && !filters.deadline_after ? { ...filters, deadline_after: today } : filters);
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const [showFilters, setShowFilters] = useState(false);
@@ -124,7 +125,7 @@ export function NoticeExplorer() {
             <ErrorState error={query.error} onRetry={() => void query.refetch()} />
           ) : rows.length === 0 ? (
             <EmptyState illustration={<NoResults />} title={active.length ? "No notices match these filters" : "No notices collected yet"} action={active.length ? <Button onClick={() => void navigate({ search: {} })}>Clear filters</Button> : <Button asChild><Link to="/o/$orgId/ingestion" params={{ orgId: org.id }}>Check data sources</Link></Button>}>
-              {active.length ? "Try a broader category or remove a filter to explore more notices." : "Check Data sources for the latest collection status."}
+              {active.length ? "Try a broader category or remove a filter to explore more notices." : (nothingCollected ?? "Check Data sources for the latest collection status.")}
             </EmptyState>
           ) : (
             <div ref={scroller} className="h-[calc(100dvh-15rem)] min-h-96 overflow-y-auto" tabIndex={0} aria-label="Notice list, scrollable">
