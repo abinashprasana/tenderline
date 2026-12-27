@@ -7,7 +7,7 @@ import { HandOver } from "./hand-over";
 const APP = "https://app.example";
 const go = vi.fn();
 
-const up = () => Response.json({ status: "ok" });
+const up = () => Response.json({ name: "tenderline" });
 const asleep = () => new Response("<h1>Application loading</h1>", { status: 503 });
 
 async function open(path: string, answer: () => Response | Promise<Response>) {
@@ -47,6 +47,13 @@ it("is not fooled by a host that answers 200 with its own page", async () => {
   await open("/sign-in", () => new Response("<h1>Application loading</h1>"));
   await vi.advanceTimersByTimeAsync(10_000);
   expect(go).not.toHaveBeenCalled();
+});
+
+it("does not keep people waiting when an ad blocker stops the request", async () => {
+  await open("/sign-in", () => Promise.reject(new TypeError("Failed to fetch")));
+  expect(go).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(go).toHaveBeenCalledExactlyOnceWith(`${APP}/sign-in`);
 });
 
 it("goes anyway after a minute and a half without an answer", async () => {

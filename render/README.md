@@ -24,13 +24,13 @@ Share the static site's address, `https://tenderline-web.onrender.com`, not the 
 
 - It is the same web app from the same branch, so there is no second copy of the page to maintain. Tests keep its security
   headers and data credits equal to the server's.
-- It passes two public requests on to the server: `/v1/metadata`, which every visit makes and which wakes the server, and
-  `/healthz`. Nothing else goes through it, so sign-in, sessions and the API stay on the server's own address.
-- **Sign in** waits on Tenderline's own loading screen until `/healthz` answers, then opens the server's address. After 90
-  seconds it goes there anyway.
+- It passes one public request on to the server: `/v1/metadata`, which every visit makes and which wakes the server. Nothing
+  else goes through it, so sign-in, sessions and the API stay on the server's own address.
+- **Sign in** waits on Tenderline's own loading screen until that request is answered, then opens the server's address. After
+  90 seconds it goes there anyway. It does not ask for `/healthz`, because ad blockers stop requests with that name.
 - Static sites use none of the free instance hours. They do share the workspace's 5 GB of bandwidth a month.
 - There is no auto-deploy. After a change to the web app, use Manual Deploy on **both** `tenderline` and `tenderline-web`.
-- If the server's address changes, change it in the three places in `render.yaml`: `VITE_APP_URL` and the two rewrites.
+- If the server's address changes, change it in both places in `render.yaml`: `VITE_APP_URL` and the rewrite.
 
 ## Limits of the free plan
 

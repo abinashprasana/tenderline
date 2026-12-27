@@ -72,10 +72,8 @@ services:
       - key: VITE_APP_URL # the web service's address, with no slash at the end
         value: https://tenderline.onrender.com
     routes:
-      # The only two requests passed on to the server. Both are public; the first one wakes it.
-      - type: rewrite
-        source: /healthz
-        destination: https://tenderline.onrender.com/healthz
+      # The only request passed on to the server. It is public, wakes the server and shows when it is up. Do not use
+      # /healthz for that: ad blockers stop it.
       - type: rewrite
         source: /v1/metadata
         destination: https://tenderline.onrender.com/v1/metadata

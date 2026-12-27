@@ -40,10 +40,9 @@ def test_it_sends_the_servers_security_headers(site: dict[str, Any], tmp_path: P
     }
 
 
-def test_only_two_public_requests_reach_the_server(site: dict[str, Any]) -> None:
+def test_only_one_public_request_reaches_the_server(site: dict[str, Any]) -> None:
     routes = [(r["type"], r["source"], r["destination"]) for r in site["routes"]]
     assert routes == [
-        ("rewrite", "/healthz", f"{APP_URL}/healthz"),
         ("rewrite", "/v1/metadata", f"{APP_URL}/v1/metadata"),
         ("rewrite", "/*", "/index.html"),
     ]

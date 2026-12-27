@@ -13,15 +13,19 @@ const openPage = (url: string) => window.location.replace(url);
 
 const PAUSE_MS = 2_000;
 const GIVE_UP_MS = 90_000;
+const MAX_BLOCKED = 3;
 
-async function awake(signal: AbortSignal): Promise<boolean> {
+/** Asks for /v1/metadata and not /healthz: ad blockers take a request with that name for tracking and stop it. */
+async function ask(signal: AbortSignal): Promise<"up" | "asleep" | "blocked"> {
+  let response: Response;
   try {
-    const response = await fetch("/healthz", { cache: "no-store", signal });
-    // A host may answer for a sleeping server with a page of its own, so the body has to be the server's.
-    return response.ok && ((await response.json()) as { status?: string }).status === "ok";
+    response = await fetch("/v1/metadata", { cache: "no-store", signal });
   } catch {
-    return false;
+    return "blocked"; // this same address served the page, so something in the browser is in the way
   }
+  // A host may answer for a sleeping server with a page of its own, so the body has to be the server's.
+  const body = (await response.json().catch(() => null)) as { name?: string } | null;
+  return response.ok && body?.name === "tenderline" ? "up" : "asleep";
 }
 
 /** Waits on Tenderline's own loading screen until the server is up, then opens the same page there. */
@@ -30,6 +34,7 @@ export function HandOver({ appUrl, go = openPage }: { appUrl: string; go?: (url:
   useEffect(() => {
     const stop = new AbortController();
     let timer: number | undefined;
+    let blocked = 0;
     const leave = () => {
       if (stop.signal.aborted) return;
       stop.abort();
@@ -39,7 +44,9 @@ export function HandOver({ appUrl, go = openPage }: { appUrl: string; go?: (url:
     };
     const giveUp = window.setTimeout(leave, GIVE_UP_MS);
     const check = async () => {
-      if (await awake(stop.signal)) leave();
+      const answer = await ask(stop.signal);
+      if (answer === "blocked") blocked += 1;
+      if (answer === "up" || blocked >= MAX_BLOCKED) leave();
       else if (!stop.signal.aborted) timer = window.setTimeout(() => void check(), PAUSE_MS);
     };
     void check();
