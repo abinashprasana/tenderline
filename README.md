@@ -20,7 +20,7 @@
 <br/>
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-traced-F5A800?style=for-the-badge&logo=opentelemetry&logoColor=black)](https://opentelemetry.io)
 [![Docker](https://img.shields.io/badge/Docker-arm64%20%2B%20amd64-2496ED?style=for-the-badge&logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-263%20backend%20%C2%B7%2078%20unit%20%C2%B7%2013%20E2E-2ea44f?style=for-the-badge)](tests/)
+[![Tests](https://img.shields.io/badge/tests-263%20backend%20%C2%B7%2079%20unit%20%C2%B7%2013%20E2E-2ea44f?style=for-the-badge)](tests/)
 [![Accessibility](https://img.shields.io/badge/axe-WCAG%202.1%20AA-8A2BE2?style=for-the-badge)](frontend/e2e/app.spec.ts)
 
 <br/>
@@ -71,7 +71,7 @@ A new company sets itself up and gets its first assessed tenders in about a minu
 
 | 🔌 API operations | 🧪 Backend tests | 🧩 Frontend unit tests | 🎭 End-to-end tests | 🏷️ CPV labels | 📐 ADRs |
 |:---:|:---:|:---:|:---:|:---:|:---:|
-| **46** | **263** | **78** | **13** | **9,454** | **6** |
+| **46** | **263** | **79** | **13** | **9,454** | **6** |
 
 | 🚀 Landing page LCP | 📦 Initial JavaScript | 📏 Layout shift | ♿ Accessibility | 📈 k6 p95 read / write |
 |:---:|:---:|:---:|:---:|:---:|
@@ -211,7 +211,7 @@ Buyer text reaches the model as quoted data, never as instructions, and anything
 | Layer | What it proves | Count |
 |:--|:--|--:|
 | 🐍 **Backend** (pytest, real Postgres) | Tenant isolation at SQL and API level, approvals, idempotency, notice versions and corrigenda, OAuth, rate limits, tracing, and crash recovery with real killed workers | **263** |
-| 🧩 **Frontend unit** (Vitest) | The fetch wrapper (429 retry with the same key, 401, 204), error text, money formatting, payload validation, roles, next-best-action rules, the calendar file, suggestion paging, notice titles, failed requests, the audit log's grouping, guide tasks, Wren's flight paths and waiting for a sleeping server | **78** |
+| 🧩 **Frontend unit** (Vitest) | The fetch wrapper (429 retry with the same key, 401, 204), error text, money formatting, payload validation, roles, next-best-action rules, the calendar file, suggestion paging, notice titles, failed requests, the audit log's grouping, guide tasks, Wren's flight paths and waiting for a sleeping server | **79** |
 | 🎭 **End to end** (Playwright) | Sorting and stamping on the landing page, guided setup to first decision, approve all, edit then approve, reject, a decision made elsewhere (409), pipeline moves, calendar download, watchlist from filters, the guide and Wren, every screen at phone width, the phone menu by keyboard, reduced motion and transparency, the landing page budget | **13** |
 | ♿ **Accessibility** (axe-core) | WCAG 2.1 AA on every screen, dark and light, with zero serious or critical findings | all screens |
 | 📊 **Load** (k6) | Read and write scenarios against seeded data, with p95 and error-rate thresholds | 2 scenarios |
